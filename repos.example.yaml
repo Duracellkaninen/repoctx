@@ -1,0 +1,17 @@
+# Copy to repos.yaml (gitignored) and edit.
+# privacy is required: shareable (Claude Code may read it) or private (only you touch it).
+# For every private repo, also add its path to the deny rules in .claude/settings.json.
+
+repos:
+  - name: my-go-service
+    path: ~/code/my-go-service
+    privacy: shareable
+    languages: [go]                 # python | ts | js | go
+    test_cmd: "go test ./..."
+    eval_cutoff: null               # commit SHA, set in Phase 1
+
+  - name: secret-side-project
+    path: ~/code/secret
+    privacy: private
+    languages: [python, ts]
+    test_cmd: "uv run pytest -q"

@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/.repoctx/private/**)",
+      "Edit(~/.repoctx/private/**)",
+      "Bash(*.repoctx/private*)",
+      "Bash(*.repoctx\\private*)"
+    ]
+  }
+}

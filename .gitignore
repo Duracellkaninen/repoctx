@@ -1,0 +1,23 @@
+# Real config files hold private paths: only the *.example.yaml versions are committed.
+/config.yaml
+/repos.yaml
+
+# Personal Claude Code overrides
+.claude/settings.local.json
+
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Eval outputs (transcripts can quote repo code)
+eval/runs/
+eval/worktrees/
+
+# Never inside the project, but just in case
+.repoctx/

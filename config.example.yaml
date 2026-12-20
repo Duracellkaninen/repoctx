@@ -1,0 +1,45 @@
+# Copy to config.yaml (gitignored) and edit. Every key is optional; these are the defaults.
+
+data_dir: ~/.repoctx                # index/wiki data lives in <data_dir>/{shareable,private}/<repo>/
+
+budget:
+  max_total_usd: 50.0               # hard cap for all cloud spend in this project
+  max_job_usd: 10.0                 # a job whose worst case (timeout) costs more is refused
+
+# USD per hour, billed per second. modal.com/pricing, checked 2026-12-20.
+gpu_prices:
+  T4: 0.54
+  L4: 0.74
+  A10: 0.99
+  L40S: 1.99
+  A100-80GB: 2.69
+  H100: 4.29
+
+modal:                              # billed on top of the GPU (preemptible list prices)
+  cpu_price_per_core_hour: 0.0472
+  memory_price_per_gib_hour: 0.00799
+
+wiki:
+  model_id: Qwen/Qwen3.6-27B-FP8    # UNVERIFIED: confirm the exact HF repo ID in Phase 4
+  fallback_model_id: Qwen/Qwen4-35B-A3B   # UNVERIFIED
+  gpu: L40S
+  max_model_len: 32768
+  temperature: 0.2
+  max_tokens_per_summary: 400
+  throughput_assumptions:           # conservative; calibrated in Phase 4
+    prefill_tokens_per_s: 2000
+    decode_tokens_per_s: 300
+    startup_seconds: 300
+
+embed:
+  model_id: Qwen/Qwen3-Embedding-0.6B
+  where: local                      # local | modal
+  batch_size: 16
+
+search:
+  mode: bm25                        # bm25 | dense | hybrid
+  rrf_k: 60
+  k_default: 10
+
+mcp:
+  expose_private: false             # must be true AND --profile local for private repos to be served
