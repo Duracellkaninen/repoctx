@@ -87,6 +87,71 @@ class McpConfig(_Strict):
     expose_private: bool = False
 
 
+_EVAL_ALLOWED_TOOLS = [
+    "Read",
+    "Edit",
+    "Write",
+    "Glob",
+    "Grep",
+    "TodoWrite",
+    "Bash(go test:*)",
+    "Bash(go build:*)",
+    "Bash(go vet:*)",
+    "Bash(go run:*)",
+    "Bash(gofmt:*)",
+    "Bash(uv run:*)",
+    "Bash(pnpm test:*)",
+    "Bash(pnpm exec:*)",
+    "Bash(pnpm run:*)",
+    "Bash(npx vitest:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git status:*)",
+    "Bash(git blame:*)",
+    "Bash(git grep:*)",
+    "Bash(ls:*)",
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)",
+    "Bash(wc:*)",
+    "Bash(find:*)",
+    "Bash(grep:*)",
+    "Bash(rg:*)",
+]
+# Anything that could reach the upstream repo (and its later fix commits) is off.
+_EVAL_DISALLOWED_TOOLS = [
+    "WebFetch",
+    "WebSearch",
+    "Bash(git fetch:*)",
+    "Bash(git pull:*)",
+    "Bash(git remote:*)",
+    "Bash(git clone:*)",
+    "Bash(curl:*)",
+    "Bash(wget:*)",
+    "Bash(gh:*)",
+]
+
+
+class EvalConfig(_Strict):
+    """Headless Claude Code settings shared by every condition (PLAN.md §6 fairness)."""
+
+    claude_cmd: list[str] = Field(default_factory=lambda: ["claude"])
+    model: str | None = "claude-opus-5-5"  # pinned so later conditions use the same model
+    max_turns: int = Field(default=50, gt=0)
+    timeout_s: int = Field(default=1800, gt=0)
+    permission_mode: str = "acceptEdits"
+    setting_sources: str | None = "project,local"  # skip user settings for reproducibility
+    allowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_ALLOWED_TOOLS))
+    disallowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_DISALLOWED_TOOLS))
+    work_dir: Path | None = None  # checkouts go here; None = <system temp>/repoctx-eval
+
+    @field_validator("work_dir")
+    @classmethod
+    def _expand_work_dir(cls, v: Path | None) -> Path | None:
+        return None if v is None else Path(os.path.expandvars(str(v))).expanduser()
+
+
 class Config(_Strict):
     data_dir: Path = Path("~/.repoctx")
     budget: BudgetConfig = BudgetConfig()
@@ -106,6 +171,7 @@ class Config(_Strict):
     embed: EmbedConfig = EmbedConfig()
     search: SearchConfig = SearchConfig()
     mcp: McpConfig = McpConfig()
+    eval: EvalConfig = EvalConfig()
 
     @field_validator("data_dir")
     @classmethod
@@ -132,6 +198,8 @@ class RepoConfig(_Strict):
     privacy: Literal["shareable", "private"]
     languages: list[Language] = Field(default_factory=list)
     test_cmd: str | None = None
+    # Run in each fresh eval checkout before the agent starts (install dependencies).
+    setup_cmd: str | None = None
     eval_cutoff: str | None = None
 
     @field_validator("name")

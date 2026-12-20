@@ -1,0 +1,39 @@
+# Eval
+
+Measures whether repoctx helps coding agents. See PLAN.md §5 (Phase 1, Phase 6) and §6.
+
+| Path | What |
+|---|---|
+| `candidates/<repo>.yaml` | Bug-fix commits after each repo's cutoff C (`repoctx eval mine`) |
+| `tasks/*.yaml` | The 50 curated tasks (you write these). `tasks/_templates/` has one template per type |
+| `mcp/<cond>.json` | MCP config per condition (A = none; B, C, D come in Phase 5) |
+| `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
+| `grades.jsonl` | Your blind QA grades |
+| `REPORT.md` | Results (`repoctx eval report`) |
+
+## Workflow
+1. `repoctx eval mine`: regenerate the candidate lists.
+2. Write tasks in `eval/tasks/`, then check them with `repoctx eval validate`.
+3. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice).
+4. `repoctx eval grade`: blind-grade the QA answers.
+5. `repoctx eval report`: write `REPORT.md`.
+
+## Task targets
+- **15 bug fixes:** about 5 per repo. Write each prompt like a user's issue, with no hints about the fix.
+- **25 understanding questions:** with answer keys (files and/or symbols, plus a 1–3 sentence answer).
+- **10 convention tasks:** a small change that should use a named internal helper, plus a test command.
+
+The cutoffs are after the eval model's training data cutoff (June 2026). For QA questions, favor code that changed between June 2026 and the cutoff, so the model can't answer from memory.
+
+## Question templates (fill in X / Y)
+- **Where:** Where is X implemented? Which file decides Y?
+- **What calls:** What calls X? What happens to Y after Z returns?
+- **Flow:** How does a request/command/item flow from X to Y? List the main functions involved.
+- **Why:** Why does X do Y instead of Z? What breaks if Y is removed?
+- **Config:** How is setting X read and where is its default defined?
+- **Errors:** What happens when X fails? Where is that error handled and reported?
+- **Extension:** How would you add a new X (plugin, middleware, task option)? Which existing one is the best model to copy?
+- **Testing:** How do the tests for X build their fixtures? Which helper do they use?
+
+## Fairness (PLAN.md §6)
+Every condition gets the same prompt text, the same `--max-turns` and a fresh checkout per run. Each run file records the Claude Code version and model. Runs can't see git history after their checkout commit, and web tools are disabled.

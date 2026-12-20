@@ -1,0 +1,19 @@
+# "Do it our way" template: a small change that should reuse an internal helper.
+# Runs on the code at the repo's cutoff C. Passes when check.cmd exits 0 AND the agent's added
+# lines match the helper (key.helper as a literal, or key.helper_pattern as a regex).
+
+id: hono-conv-01
+type: convention
+repo: hono
+prompt: |
+  Describe the change like a normal feature request. Don't mention the helper.
+key:
+  helper: getCookie                     # the internal helper the change should use
+  # helper_pattern: '\bgetCookie\('     # optional regex instead of the literal name
+  files: []                             # optional, for your reference
+check:
+  cmd: pnpm exec vp test --run src/helper/cookie
+  timeout_s: 900
+# setup:
+#   apply_tests_from: <SHA>             # optional: a commit whose test files hold hidden tests
+notes: optional

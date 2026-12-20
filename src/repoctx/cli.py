@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -9,8 +10,11 @@ from typing import Annotated
 import typer
 
 from repoctx import privacy
-from repoctx.config import Config, load_config, load_repos
+from repoctx.config import Config, RepoConfig, load_config, load_repos
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
+from repoctx.evals import grading, mining, runner
+from repoctx.evals import report as report_mod
+from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 costs_app = typer.Typer(help="Cloud spend from ~/.repoctx/costs.jsonl.")
@@ -163,6 +167,278 @@ def check_config(
     typer.echo(f"private repos: {n_private}")
 
 
+# ---------------------------------------------------------------- eval
+
+eval_app = typer.Typer(no_args_is_help=True, help="Eval harness (shareable repos only).")
+app.add_typer(eval_app, name="eval")
+
+ReposOpt = Annotated[
+    Path | None, typer.Option("--repos", help="Path to repos.yaml (default: ./repos.yaml).")
+]
+
+
+def _eval_repos(repos_file: Path | None, names: list[str] | None) -> list[RepoConfig]:
+    """Shareable repos to work on; asking for a private or unknown repo is an error."""
+    registry = privacy.RepoRegistry(load_repos(repos_file).repos, privacy.AGENTS)
+    try:
+        return [registry.get(n) for n in names] if names else registry.visible()
+    except privacy.PrivacyError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+
+
+@eval_app.command("mine")
+def eval_mine(
+    repo: Annotated[
+        list[str] | None, typer.Option("--repo", "-r", help="Repo name (repeatable). Default: all.")
+    ] = None,
+    cutoff: Annotated[
+        str | None, typer.Option(help="Cutoff commit (single repo only). Default: eval_cutoff.")
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option(help="Use the last commit before this date (YYYY-MM-DD) as C.")
+    ] = None,
+    compare: Annotated[
+        str | None,
+        typer.Option(
+            help="Comma-separated dates: print candidate counts per cutoff, write nothing."
+        ),
+    ] = None,
+    out_dir: Annotated[Path, typer.Option(help="Where <repo>.yaml files go.")] = Path(
+        "eval/candidates"
+    ),
+    max_source_files: int = mining.DEFAULT_MAX_SOURCE_FILES,
+    max_source_lines: int = mining.DEFAULT_MAX_SOURCE_LINES,
+    repos_file: ReposOpt = None,
+) -> None:
+    """List candidate bug-fix commits made after each repo's cutoff commit C."""
+    repos = _eval_repos(repos_file, repo)
+    limits = mining.Limits(max_source_files, max_source_lines)
+    if cutoff and len(repos) != 1:
+        typer.echo("--cutoff needs exactly one --repo", err=True)
+        raise typer.Exit(1)
+    for r in repos:
+        try:
+            if compare:
+                days = [d.strip() for d in compare.split(",") if d.strip()]
+                options = mining.compare_cutoffs(r.name, r.path, days, limits=limits)
+                typer.echo(f"{r.name}:")
+                typer.echo(
+                    f"  {'before':<12}{'cutoff':<12}{'cutoff date':<27}{'commits':>8}{'cands':>7}"
+                )
+                for opt in options:
+                    typer.echo(
+                        f"  {opt.day:<12}{opt.cutoff[:10]:<12}{opt.cutoff_date:<27}"
+                        f"{opt.commits_after:>8}{opt.candidates_after:>7}"
+                    )
+                continue
+            if cutoff:
+                c = cutoff
+            elif since:
+                c = mining.last_commit_before(r.path, since)
+            elif r.eval_cutoff:
+                c = r.eval_cutoff
+            else:
+                typer.echo(
+                    f"{r.name}: no eval_cutoff in repos.yaml; pass --since or --cutoff", err=True
+                )
+                raise typer.Exit(1)
+            result = mining.mine(r.name, r.path, c, limits=limits)
+        except (mining.GitError, ValueError) as e:
+            typer.echo(f"{r.name}: {e}", err=True)
+            raise typer.Exit(1) from None
+        out = out_dir / f"{r.name}.yaml"
+        mining.write_candidates(result, out)
+        typer.echo(
+            f"{r.name}: {len(result.candidates)} candidates from {result.commits_scanned} commits "
+            f"after {result.cutoff[:10]} ({result.cutoff_date[:10]}) -> {out}"
+        )
+
+
+TasksDirOpt = Annotated[Path, typer.Option("--tasks-dir", help="Folder with task YAML files.")]
+RunsDirOpt = Annotated[Path, typer.Option("--runs-dir", help="Where run records go.")]
+GradesOpt = Annotated[Path, typer.Option("--grades", help="Blind grades file.")]
+TASK_TARGETS = {"bugfix": 15, "qa": 25, "convention": 10}
+
+
+def _resolved_tasks(tasks_dir: Path, repos_file: Path | None) -> list[ResolvedTask]:
+    try:
+        tasks = load_tasks(tasks_dir)
+    except TaskFileError as e:
+        for p in e.problems:
+            typer.echo(f"ERROR {p}", err=True)
+        raise typer.Exit(1) from None
+    registry = privacy.RepoRegistry(load_repos(repos_file).repos, privacy.AGENTS)
+    checked = validate_all(tasks, registry)
+    for p in checked.problems:
+        typer.echo(f"ERROR {p}", err=True)
+    if checked.problems:
+        raise typer.Exit(1)
+    return checked.resolved
+
+
+@eval_app.command("validate")
+def eval_validate(tasks_dir: TasksDirOpt = Path("eval/tasks"), repos_file: ReposOpt = None) -> None:
+    """Check every task file: schema, repo, cutoff and leakage rules."""
+    resolved = _resolved_tasks(tasks_dir, repos_file)
+    for rt in resolved:
+        for w in rt.warnings:
+            typer.echo(f"WARNING {rt.task.source}: task {rt.id}: {w}")
+    counts = Counter((rt.repo.name, rt.task.type) for rt in resolved)
+    repos = sorted({repo for repo, _ in counts})
+    typer.echo(f"{'repo':<12}" + "".join(f"{t:>12}" for t in TASK_TARGETS))
+    for repo in repos:
+        typer.echo(f"{repo:<12}" + "".join(f"{counts[(repo, t)]:>12}" for t in TASK_TARGETS))
+    totals = Counter(rt.task.type for rt in resolved)
+    typer.echo(
+        f"{'total':<12}" + "".join(f"{f'{totals[t]}/{n}':>12}" for t, n in TASK_TARGETS.items())
+    )
+    typer.echo(f"{len(resolved)} tasks OK")
+
+
+def _run_line(rec: dict) -> str:
+    claude = rec.get("claude") or {}
+    parts = [rec.get("status", "?")]
+    if "passed" in rec:
+        parts.append("PASS" if rec["passed"] else "FAIL")
+    if "qa" in rec:
+        parts.append(f"file_hit={rec['qa']['file_hit']}")
+    if rec.get("wall_seconds") is not None:
+        parts.append(f"{rec['wall_seconds']:.0f}s")
+    if claude.get("num_turns") is not None:
+        parts.append(f"{claude['num_turns']} turns")
+    if (claude.get("tokens") or {}).get("total"):
+        parts.append(f"{claude['tokens']['total']:,} tokens")
+    if rec.get("error"):
+        parts.append(rec["error"])
+    return ", ".join(parts)
+
+
+@eval_app.command("run")
+def eval_run(
+    ctx: typer.Context,
+    cond: Annotated[str, typer.Option("--cond", help="Condition: A, B, C or D.")],
+    task: Annotated[list[str] | None, typer.Option("--task", help="Task id (repeatable).")] = None,
+    task_type: Annotated[
+        str | None, typer.Option("--type", help="bugfix, qa or convention.")
+    ] = None,
+    repo: Annotated[str | None, typer.Option("--repo", help="Only this repo's tasks.")] = None,
+    repeat: Annotated[int, typer.Option(min=1, help="Runs per task.")] = 1,
+    force: Annotated[bool, typer.Option(help="Redo runs that already have a record.")] = False,
+    keep: Annotated[bool, typer.Option(help="Keep checkouts after each run (debugging).")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show the plan only.")] = False,
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    runs_dir: RunsDirOpt = runner.RUNS_DIR,
+    mcp_dir: Annotated[Path, typer.Option(help="Folder with <cond>.json.")] = runner.MCP_DIR,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Run headless Claude Code on the tasks for one condition (resumable)."""
+    ec = _cfg(ctx).eval
+    resolved = _resolved_tasks(tasks_dir, repos_file)
+    known = {rt.id for rt in resolved}
+    if task and (unknown := sorted(set(task) - known)):
+        typer.echo(f"unknown task id(s): {', '.join(unknown)}", err=True)
+        raise typer.Exit(1)
+    selected = [
+        rt
+        for rt in resolved
+        if (not task or rt.id in task)
+        and (not task_type or rt.task.type == task_type)
+        and (not repo or rt.repo.name == repo)
+    ]
+    if not selected:
+        typer.echo("no tasks selected", err=True)
+        raise typer.Exit(1)
+    try:
+        mcp_config = runner.mcp_config_path(cond, mcp_dir)
+    except (FileNotFoundError, ValueError) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    planned = [(rt, n) for n in range(1, repeat + 1) for rt in selected]
+    todo = [
+        (rt, n)
+        for rt, n in planned
+        if force or not runner.record_path(runs_dir, cond, rt.id, n).exists()
+    ]
+    typer.echo(
+        f"Condition {cond}: {len(planned)} runs planned, {len(planned) - len(todo)} already done, "
+        f"{len(todo)} to run (model {ec.model or 'default'}, max {ec.max_turns} turns, "
+        f"timeout {ec.timeout_s}s, checkouts in {runner.work_dir(ec)})"
+    )
+    if dry_run:
+        for rt, n in todo:
+            typer.echo(f"  {rt.id} r{n}  [{rt.task.type}, {rt.repo.name} @ {rt.checkout[:10]}]")
+        if todo:
+            argv = runner.claude_argv(ec, "<prompt>", mcp_config)
+            typer.echo("Command: " + " ".join(argv))
+        return
+    version = runner.claude_version(ec)
+    typer.echo(f"Claude Code {version}")
+    for i, (rt, n) in enumerate(todo, 1):
+        typer.echo(f"[{i}/{len(todo)}] {cond} {rt.id} r{n} ... ", nl=False)
+        rec = runner.run_task(
+            ec, rt, cond, n, runs_dir=runs_dir, mcp_dir=mcp_dir, version=version, keep=keep
+        )
+        typer.echo(_run_line(rec))
+
+
+@eval_app.command("grade")
+def eval_grade(
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    runs_dir: RunsDirOpt = runner.RUNS_DIR,
+    grades_file: GradesOpt = grading.GRADES_PATH,
+    seed: Annotated[str, typer.Option(help="Changes the shuffle order.")] = "",
+    regrade: Annotated[bool, typer.Option(help="Show already graded answers again.")] = False,
+) -> None:
+    """Blind-grade QA answers from all conditions: 0, 0.5 or 1."""
+    try:
+        tasks = {t.id: t for t in load_tasks(tasks_dir)}
+    except TaskFileError as e:
+        for p in e.problems:
+            typer.echo(f"ERROR {p}", err=True)
+        raise typer.Exit(1) from None
+    records = runner.load_records(runs_dir)
+    todo = grading.to_grade(records, grading.load_grades(grades_file), seed, regrade)
+    if not todo:
+        typer.echo("Nothing to grade.")
+        return
+    graded = 0
+    for i, rec in enumerate(todo, 1):
+        t = tasks.get(rec["task"])
+        if t is None:
+            typer.echo(f"(skipping an answer for unknown task {rec['task']})")
+            continue
+        typer.echo(f"\n=== Answer {i} of {len(todo)}  [blind id {grading.blind_id(rec, seed)}]")
+        typer.echo(f"QUESTION ({t.repo}):\n{t.prompt.strip()}\n")
+        typer.echo(f"KEY ANSWER:\n{(t.key.answer or '').strip()}")
+        typer.echo(f"KEY FILES: {', '.join(t.key.files) or '-'}")
+        typer.echo(f"KEY SYMBOLS: {', '.join(t.key.symbols) or '-'}\n")
+        typer.echo(f"--- AGENT ANSWER ---\n{(rec.get('answer') or '(no answer)').strip()}\n")
+        while (
+            score := grading.parse_score(typer.prompt("Score [0 / 0.5 / 1, s=skip, q=quit]"))
+        ) is None:
+            typer.echo("Please type 0, 0.5, 1, s or q.")
+        if score == "q":
+            break
+        if score == "s":
+            continue
+        grading.save_grade(rec, float(score), grades_file)
+        graded += 1
+    typer.echo(f"Graded {graded}; {len(todo) - graded} left.")
+
+
+@eval_app.command("report")
+def eval_report(
+    runs_dir: RunsDirOpt = runner.RUNS_DIR,
+    grades_file: GradesOpt = grading.GRADES_PATH,
+    out: Annotated[Path, typer.Option(help="Report path.")] = report_mod.REPORT_PATH,
+) -> None:
+    """Write eval/REPORT.md from the run records and grades."""
+    records = runner.load_records(runs_dir)
+    path = report_mod.write_report(records, grading.load_grades(grades_file), out)
+    typer.echo(f"Wrote {path} ({len(records)} runs)")
+
+
 # ---------------------------------------------------------------- later phases
 
 _LATER = {
@@ -171,19 +447,18 @@ _LATER = {
     "search": 2,
     "wiki": 4,
     "serve": 5,
-    "eval": 1,
 }
 
 
-def _not_yet(name: str, phase: int) -> None:
+def _not_yet(name: str, phase: int, target: typer.Typer = app, prefix: str = "") -> None:
     def cmd() -> None:
-        typer.echo(f"`repoctx {name}` is not implemented yet (Phase {phase}).", err=True)
+        typer.echo(f"`repoctx {prefix}{name}` is not implemented yet (Phase {phase}).", err=True)
         raise typer.Exit(2)
 
     cmd.__doc__ = f"(Phase {phase}, not implemented yet)"
-    app.command(name, context_settings={"allow_extra_args": True, "ignore_unknown_options": True})(
-        cmd
-    )
+    target.command(
+        name, context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
+    )(cmd)
 
 
 for _name, _phase in _LATER.items():

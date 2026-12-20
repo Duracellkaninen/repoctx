@@ -8,6 +8,7 @@ repos:
     privacy: shareable
     languages: [go]                 # python | ts | js | go
     test_cmd: "go test ./..."
+    setup_cmd: "go mod download"    # optional: run in each eval checkout before the agent starts
     eval_cutoff: null               # commit SHA, set in Phase 1
 
   - name: secret-side-project

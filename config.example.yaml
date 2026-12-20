@@ -43,3 +43,53 @@ search:
 
 mcp:
   expose_private: false             # must be true AND --profile local for private repos to be served
+
+eval:                               # headless Claude Code runs; identical for every condition
+  claude_cmd: [claude]
+  model: claude-opus-5-5            # pinned so conditions run months apart use the same model
+  max_turns: 50
+  timeout_s: 1800                   # per run, wall clock
+  permission_mode: acceptEdits
+  setting_sources: project,local    # skip your user-level settings for reproducibility
+  allowed_tools:
+    - Read
+    - Edit
+    - Write
+    - Glob
+    - Grep
+    - TodoWrite
+    - Bash(go test:*)
+    - Bash(go build:*)
+    - Bash(go vet:*)
+    - Bash(go run:*)
+    - Bash(gofmt:*)
+    - Bash(uv run:*)
+    - Bash(pnpm test:*)
+    - Bash(pnpm exec:*)
+    - Bash(pnpm run:*)
+    - Bash(npx vitest:*)
+    - Bash(git diff:*)
+    - Bash(git log:*)
+    - Bash(git show:*)
+    - Bash(git status:*)
+    - Bash(git blame:*)
+    - Bash(git grep:*)
+    - Bash(ls:*)
+    - Bash(cat:*)
+    - Bash(head:*)
+    - Bash(tail:*)
+    - Bash(wc:*)
+    - Bash(find:*)
+    - Bash(grep:*)
+    - Bash(rg:*)
+  disallowed_tools:                 # nothing that can reach upstream (and its later fixes)
+    - WebFetch
+    - WebSearch
+    - Bash(git fetch:*)
+    - Bash(git pull:*)
+    - Bash(git remote:*)
+    - Bash(git clone:*)
+    - Bash(curl:*)
+    - Bash(wget:*)
+    - Bash(gh:*)
+  work_dir: null                    # where checkouts go; null = <system temp>/repoctx-eval

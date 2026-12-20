@@ -1,0 +1,25 @@
+# Bug-fix task template. Copy to eval/tasks/<id>.yaml (or into a `tasks:` list) and fill in.
+# Pick the commit from eval/candidates/<repo>.yaml.
+#
+# What happens in a run:
+#   1. A fresh checkout of setup.checkout (default: the fix commit's parent) is made. Its git
+#      history stops there, so the agent cannot see the fix.
+#   2. The agent gets `prompt` and works until it stops (same --max-turns for every condition).
+#   3. Only the test files of the fix commit are copied in (overwriting the agent's versions),
+#      then check.cmd runs. Exit code 0 = pass.
+
+id: task-bf-01                 # lowercase letters, digits, - _ . ; unique across all files
+type: bugfix
+repo: task                     # name from repos.yaml
+prompt: |
+  Write this like a GitHub issue from a user: what you did, what you expected, what happened.
+  No hints about where the bug is or how to fix it. Don't name the files the fix changes.
+key:
+  files: []                    # optional: files the fix touches (for your own reference)
+setup:
+  apply_tests_from: <full SHA of the fix commit>
+  # checkout: <SHA>            # optional; defaults to <fix>^
+check:
+  cmd: go test ./internal/... -run TestSomething   # narrow it to the fix's tests if you can
+  timeout_s: 900
+notes: optional, for you only (never shown to the agent)

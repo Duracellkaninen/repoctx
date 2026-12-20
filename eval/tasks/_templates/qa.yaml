@@ -1,0 +1,17 @@
+# Understanding-question template. Answered on the code at the repo's cutoff C.
+# The agent's answer is saved for blind grading (0 / 0.5 / 1). `file_hit` is scored
+# automatically: did the answer mention any path in key.files?
+
+id: beets-qa-01
+type: qa
+repo: beets
+prompt: |
+  The question exactly as the agent should see it.
+key:
+  files:                       # paths relative to the repo root
+    - beets/importer/session.py
+  symbols:
+    - ImportSession
+  answer: |
+    1-3 sentences: the answer you'd accept as fully correct.
+notes: optional
