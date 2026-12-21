@@ -1,0 +1,248 @@
+# Bug-fix drafts for hono: shortlisted from eval/candidates/hono.yaml.
+# This folder is skipped by `repoctx eval validate/run`. To use a task: write its issue
+# text in `prompt`, then move the entry into a file under eval/tasks/.
+# `notes` and `key.files` are for you only; the agent sees nothing but `prompt`.
+tasks:
+- id: hono-bf-5311
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/helper/accepts/accepts.ts
+    - src/middleware/language/language.ts
+  setup:
+    apply_tests_from: f147de5ea1eeadd4b4851ab075999673e140a303
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/helper/accepts/accepts.test.ts src/middleware/language/index.test.ts
+    timeout_s: 900
+  notes: 'fix(accepts, language): skip accept entries with quality 0 when matching (#5311) | fix f147de5ea1
+    (2026-09-12)'
+- id: hono-bf-5366
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/request.ts
+  setup:
+    apply_tests_from: edd138ee3049749190de3dcd7e32d7bcbf224e41
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/request.test.ts
+    timeout_s: 900
+  notes: 'fix(request): keep the request media type when reusing a cached body (#5366) | fix edd138ee30
+    (2026-09-12)'
+- id: hono-bf-5380
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/jsx/components.ts
+    - src/jsx/streaming.ts
+  setup:
+    apply_tests_from: cb5bea3614e6591e8ab933ef9a38ce7addf1d09a
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/helper/streaming/sse.test.tsx
+    timeout_s: 900
+  notes: 'fix(jsx): replace Suspense and ErrorBoundary content across newlines (#5380) | fix cb5bea3614
+    (2026-09-20)'
+- id: hono-bf-5373
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/router/linear-router/router.ts
+  setup:
+    apply_tests_from: 00ee875728e2369b98a9ab7dda0690b77afedcff
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/router/linear-router/router.test.ts src/router/pattern-router/router.test.ts
+      src/router/reg-exp-router/prepared-router.test.ts src/router/reg-exp-router/router.test.ts src/router/smart-router/router.test.ts
+      src/router/trie-router/router.test.ts
+    timeout_s: 900
+  notes: 'fix(linear-router): don''t match an empty path segment as a param (#5373) | fix 00ee875728 (2026-09-20)'
+- id: hono-bf-5377
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/pretty-json/index.ts
+  setup:
+    apply_tests_from: f950277cd3d9264622785e82785f21c648da699a
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/middleware/pretty-json/index.test.ts
+    timeout_s: 900
+  notes: 'fix(pretty-json): don''t break responses with unparseable JSON bodies (#5377) | fix f950277cd3
+    (2026-09-20)'
+- id: hono-bf-5379
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/utils/jwt/jwt.ts
+  setup:
+    apply_tests_from: 52febbcc30bc509d5e4987577e63906fe08fc471
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/utils/jwt/jwt.test.ts
+    timeout_s: 900
+  notes: 'fix(jwt): throw JwtTokenInvalid when the signature is not valid base64url (#5379) | fix 52febbcc30
+    (2026-09-20)'
+- id: hono-bf-5391
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/combine/index.ts
+  setup:
+    apply_tests_from: afb2068c1c53a530528ac5f237e245793dd03c07
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/combine/index.test.ts
+    timeout_s: 900
+  notes: 'fix(combine): return a Response from a short-circuiting middleware in some() (#5391) | fix afb2068c1c
+    (2026-09-30)'
+- id: hono-bf-5514
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/serve-static/index.ts
+  setup:
+    apply_tests_from: 588ec13fa68ea44fed1b5e1b503341db2bf09d70
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/serve-static/index.test.ts
+    timeout_s: 900
+  notes: 'fix(serve-static): only serve GET and HEAD requests (#5514) | fix 588ec13fa6 (2026-10-13)'
+- id: hono-bf-5423
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/router/trie-router/node.ts
+  setup:
+    apply_tests_from: 08807ce12aa3aa27c8c5adf63e677bbab6bceda9
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/hono.test.ts src/router/linear-router/router.test.ts
+      src/router/pattern-router/router.test.ts src/router/reg-exp-router/prepared-router.test.ts src/router/reg-exp-router/router.test.ts
+      src/router/smart-router/router.test.ts src/router/trie-router/router.test.ts src/router/trie-router/node.test.ts
+    timeout_s: 900
+  notes: 'fix(trie-router): keep first value for duplicate path params (#5422) (#5423) | fix 08807ce12a
+    (2026-10-16)'
+- id: hono-bf-5590
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/basic-auth/index.ts
+    - src/middleware/bearer-auth/index.ts
+    - src/middleware/jwk/jwk.ts
+    - src/middleware/jwt/jwt.ts
+  setup:
+    apply_tests_from: ed1d5f72135ccf7e09c17d64dc4af7588dd3e491
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/basic-auth/index.test.ts src/middleware/bearer-auth/index.test.ts
+      src/middleware/jwt/index.test.ts
+    timeout_s: 900
+  notes: 'fix(auth): escape backslashes in the WWW-Authenticate realm (#5590) | fix ed1d5f7213 (2026-10-28)'
+- id: hono-bf-5607
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/utils/url.ts
+  setup:
+    apply_tests_from: 846e95259bd452fd07286898658897d0fef436dd
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/utils/url.test.ts
+    timeout_s: 900
+  notes: 'fix(utils/url): do not match a query key across separators (#5607) | fix 846e95259b (2026-11-04)'
+- id: hono-bf-5363
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/timing/timing.ts
+  setup:
+    apply_tests_from: edae2bf701e37e49f4603e9ce62d7466624e3ed4
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/timing/index.test.ts
+    timeout_s: 900
+  notes: 'fix(timing): honor an explicit precision of 0 in setMetric (#5363) | fix edae2bf701 (2026-11-04)'
+- id: hono-bf-5353
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/middleware/etag/index.ts
+  setup:
+    apply_tests_from: b3f127207b49a98be52d626c026f61054286e5c6
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/etag/index.test.ts
+    timeout_s: 900
+  notes: 'fix(etag): preserve commas within quoted entity tags (#5353) | fix b3f127207b (2026-11-04)'
+- id: hono-bf-5430
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/jsx/components.ts
+  setup:
+    apply_tests_from: bcfd02bb50fb015587aac7fe1745b5b2b61361ec
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/jsx/components.test.tsx
+    timeout_s: 900
+  notes: 'fix(jsx): add the CSP nonce to all scripts generated by ErrorBoundary (#5430) | fix bcfd02bb50
+    (2026-11-04)'
+- id: hono-bf-5615
+  type: bugfix
+  repo: hono
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - src/jsx/base.ts
+  setup:
+    apply_tests_from: eb754bd5ef22c63f1634a4c374a86be086f85710
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/jsx/index.test.tsx src/jsx/jsx-runtime.test.tsx
+    timeout_s: 900
+  notes: 'fix(jsx): do not render ref objects as attributes (#5615) | fix eb754bd5ef (2026-11-05)'

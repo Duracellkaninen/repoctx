@@ -6,9 +6,10 @@ so eval/tasks/_templates/ is never loaded.
 
 Leakage rules enforced here:
 - every task uses its repo's cutoff C (`eval_cutoff` in repos.yaml);
-- qa and convention tasks are answered on the code at C;
-- bug-fix tasks start from a commit at or after C (default: the fix commit's parent), so the fix
-  itself was made after C;
+- qa tasks, and convention tasks without a commit, are answered on the code at C;
+- bug-fix tasks, and convention tasks built from a real feature commit (setup.apply_tests_from),
+  start from a commit at or after C (default: that commit's parent), so the fix or feature itself
+  was made after C. Its test files are added only after the agent has finished;
 - only shareable repos can be used (private or unknown repo names are rejected).
 """
 
@@ -212,8 +213,7 @@ def resolve_task(task: Task, registry: RepoRegistry) -> ResolvedTask:
             f"cutoff {task.cutoff!r} differs from {repo.name}'s eval_cutoff {cutoff[:10]}"
         )
     warnings: list[str] = []
-    if task.type == "bugfix":
-        assert task.setup.apply_tests_from
+    if task.setup.apply_tests_from:  # bugfix (required), or convention from a feature commit
         fix = _rev(repo.path, task.setup.apply_tests_from, "setup.apply_tests_from")
         if fix == cutoff or not _is_ancestor(repo.path, cutoff, fix):
             raise ValueError(f"fix {fix[:10]} is not after the cutoff {cutoff[:10]}")

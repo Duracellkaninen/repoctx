@@ -12,7 +12,7 @@ import typer
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig, load_config, load_repos
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
-from repoctx.evals import grading, mining, runner
+from repoctx.evals import grading, mining, preflight, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
 
@@ -207,6 +207,9 @@ def eval_mine(
     out_dir: Annotated[Path, typer.Option(help="Where <repo>.yaml files go.")] = Path(
         "eval/candidates"
     ),
+    kind: Annotated[
+        str, typer.Option(help="fix (bug-fix tasks) or feature (sources for convention tasks).")
+    ] = "fix",
     max_source_files: int = mining.DEFAULT_MAX_SOURCE_FILES,
     max_source_lines: int = mining.DEFAULT_MAX_SOURCE_LINES,
     repos_file: ReposOpt = None,
@@ -214,6 +217,9 @@ def eval_mine(
     """List candidate bug-fix commits made after each repo's cutoff commit C."""
     repos = _eval_repos(repos_file, repo)
     limits = mining.Limits(max_source_files, max_source_lines)
+    if kind not in mining.KINDS:
+        typer.echo(f"--kind must be one of: {', '.join(mining.KINDS)}", err=True)
+        raise typer.Exit(1)
     if cutoff and len(repos) != 1:
         typer.echo("--cutoff needs exactly one --repo", err=True)
         raise typer.Exit(1)
@@ -243,15 +249,16 @@ def eval_mine(
                     f"{r.name}: no eval_cutoff in repos.yaml; pass --since or --cutoff", err=True
                 )
                 raise typer.Exit(1)
-            result = mining.mine(r.name, r.path, c, limits=limits)
+            result = mining.mine(r.name, r.path, c, limits=limits, kind=kind)
         except (mining.GitError, ValueError) as e:
             typer.echo(f"{r.name}: {e}", err=True)
             raise typer.Exit(1) from None
-        out = out_dir / f"{r.name}.yaml"
+        out = out_dir / (f"{r.name}.yaml" if kind == "fix" else f"{r.name}.features.yaml")
         mining.write_candidates(result, out)
         typer.echo(
-            f"{r.name}: {len(result.candidates)} candidates from {result.commits_scanned} commits "
-            f"after {result.cutoff[:10]} ({result.cutoff_date[:10]}) -> {out}"
+            f"{r.name}: {len(result.candidates)} {kind} candidates from "
+            f"{result.commits_scanned} commits after {result.cutoff[:10]} "
+            f"({result.cutoff_date[:10]}) -> {out}"
         )
 
 
@@ -380,6 +387,53 @@ def eval_run(
             ec, rt, cond, n, runs_dir=runs_dir, mcp_dir=mcp_dir, version=version, keep=keep
         )
         typer.echo(_run_line(rec))
+
+
+@eval_app.command("preflight")
+def eval_preflight(
+    ctx: typer.Context,
+    task: Annotated[list[str] | None, typer.Option("--task", help="Task id (repeatable).")] = None,
+    repo: Annotated[str | None, typer.Option("--repo", help="Only this repo's tasks.")] = None,
+    force: Annotated[bool, typer.Option(help="Recheck tasks with an up-to-date result.")] = False,
+    keep: Annotated[bool, typer.Option(help="Keep checkouts (debugging).")] = False,
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    out_dir: Annotated[Path, typer.Option(help="Where results go.")] = preflight.PREFLIGHT_DIR,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Check each bugfix/convention task fails without its fix and passes with it (no agent)."""
+    ec = _cfg(ctx).eval
+    resolved = _resolved_tasks(tasks_dir, repos_file)
+    known = {rt.id for rt in resolved}
+    if task and (unknown := sorted(set(task) - known)):
+        typer.echo(f"unknown task id(s): {', '.join(unknown)}", err=True)
+        raise typer.Exit(1)
+    selected = [
+        rt
+        for rt in resolved
+        if rt.task.type != "qa"
+        and (not task or rt.id in task)
+        and (not repo or rt.repo.name == repo)
+    ]
+    if not selected:
+        typer.echo("no bugfix or convention tasks selected", err=True)
+        raise typer.Exit(1)
+    verdicts: Counter[str] = Counter()
+    for i, rt in enumerate(selected, 1):
+        typer.echo(f"[{i}/{len(selected)}] {rt.id} ... ", nl=False)
+        old = preflight.load_result(out_dir, rt.id)
+        if old and not force and old.get("task_hash") == preflight.task_hash(rt):
+            result = old
+            typer.echo(preflight.summary_line(result) + " (cached)")
+        else:
+            result = preflight.preflight_task(ec, rt, keep=keep)
+            preflight.save_result(out_dir, result)
+            typer.echo(preflight.summary_line(result))
+        verdicts[result["verdict"]] += 1
+    typer.echo("Verdicts: " + ", ".join(f"{v} {n}" for v, n in sorted(verdicts.items())))
+    bad = sum(n for v, n in verdicts.items() if v not in (preflight.OK, preflight.INFO))
+    if bad:
+        typer.echo(f"{bad} task(s) need attention; details in {out_dir}/<task>.json")
+        raise typer.Exit(1)
 
 
 @eval_app.command("grade")

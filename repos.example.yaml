@@ -9,6 +9,11 @@ repos:
     languages: [go]                 # python | ts | js | go
     test_cmd: "go test ./..."
     setup_cmd: "go mod download"    # optional: run in each eval checkout before the agent starts
+    # setup_cmd can also pick a command by the checkout's files (first match wins), for
+    # history that switched tools:
+    #   setup_cmd:
+    #     - {when: pnpm-lock.yaml, cmd: "pnpm install --frozen-lockfile"}
+    #     - {when: bun.lock, cmd: "bun install --frozen-lockfile"}
     eval_cutoff: null               # commit SHA, set in Phase 1
 
   - name: secret-side-project

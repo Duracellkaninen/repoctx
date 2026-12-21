@@ -1,0 +1,210 @@
+# Bug-fix drafts for task: shortlisted from eval/candidates/task.yaml.
+# This folder is skipped by `repoctx eval validate/run`. To use a task: write its issue
+# text in `prompt`, then move the entry into a file under eval/tasks/.
+# `notes` and `key.files` are for you only; the agent sees nothing but `prompt`.
+tasks:
+- id: task-bf-3041
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - errors/errors_task.go
+  setup:
+    apply_tests_from: 24c4ee6caaacb1f5a219957e709a3ef01e35c9c8
+  check:
+    cmd: go test -count=1 ./errors
+    timeout_s: 900
+  notes: 'fix: unwrap inner TaskError code from TaskRunError (#3041) | fix 24c4ee6caa (2026-09-26)'
+- id: task-bf-3070
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - requires.go
+  setup:
+    apply_tests_from: 4b5f9fe593f229734432c416a2ade7837fb903de
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: resolve dynamic enum refs in interactive prompts (#3070) | fix 4b5f9fe593 (2026-11-01)'
+- id: task-bf-2916
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - taskfile/ast/task.go
+  setup:
+    apply_tests_from: e2331d40e8774d3c1d8151b91bc864cdc33a1099
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: escape regex metacharacters in WildcardMatch (#2916) | fix e2331d40e8 (2026-11-01)'
+- id: task-bf-3081
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - taskfile/reader.go
+  setup:
+    apply_tests_from: 7e4cccde96b00b0f23c1f5d938cf63256e24d0db
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: skip optional remote includes on offline cache miss (#3081) | fix 7e4cccde96 (2026-11-05)'
+- id: task-bf-3091
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - errors/errors_taskfile.go
+    - taskfile/http_headers.go
+    - taskfile/node_http.go
+    - taskfile/taskfile.go
+  setup:
+    apply_tests_from: 9f22434fca393e768d6310a20430fe3fd8c84c2b
+  check:
+    cmd: go test -count=1 ./taskfile
+    timeout_s: 900
+  notes: 'fix(remote): refuse a redirect that drops TLS (#3091) | fix 9f22434fca (2026-11-08)'
+- id: task-bf-3109
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - executor.go
+    - help.go
+  setup:
+    apply_tests_from: a1fc51c92d7cb9c611413af2ee69ba293a53d541
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: do not update task fingerprints when listing tasks as JSON (#3109) | fix a1fc51c92d (2026-11-29)'
+- id: task-bf-3122
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - internal/execext/coreutils.go
+  setup:
+    apply_tests_from: 60408402afca2a303b06a88f2dba25ac10e26f70
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths . ./internal/execext
+    timeout_s: 900
+  notes: 'fix: correct inverted TASK_COREUTILS boolean mapping (#3122) | fix 60408402af (2026-11-30)'
+- id: task-bf-3108
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - executor.go
+    - internal/fingerprint/fingerprinter.go
+    - internal/fingerprint/status.go
+  setup:
+    apply_tests_from: 18fa3e798272f97f5845f7f0b67c65b600177109
+  check:
+    cmd: go test -count=1 ./internal/fingerprint
+    timeout_s: 900
+  notes: 'fix: apply shell options to status commands (#3108) | fix 18fa3e7982 (2026-12-13)'
+- id: task-bf-3112
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - variables.go
+  setup:
+    apply_tests_from: 18b8730f991cac1f3a830642ee77e26965601c53
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: check --list --json sources from the Taskfile''s directory (#3112) | fix 18b8730f99 (2026-12-13)'
+- id: task-bf-3074
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - errors/errors.go
+    - task.go
+  setup:
+    apply_tests_from: 0f7a94d4a19c26833e044066d2b7f389a48b2362
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: report all dependency failures instead of only the first (#3074) | fix 0f7a94d4a1 (2026-12-13)'
+- id: task-bf-3155
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - compiler.go
+    - taskfile/ast/vars.go
+  setup:
+    apply_tests_from: d014b41a3aecd7605054a32e79fc285e572ab19e
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths . ./taskfile/ast
+    timeout_s: 900
+  notes: 'fix: keep secret variables masked when overridden from the CLI or a call (#3155) | fix d014b41a3a
+    (2026-12-20)'
+- id: task-bf-3157
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - taskfile/ast/cmd.go
+  setup:
+    apply_tests_from: cf0534e3f3a0154a277b3482c5f9329deaa8d21b
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: honor if on a deferred command (#3157) | fix cf0534e3f3 (2026-12-20)'
+- id: task-bf-3121
+  type: bugfix
+  repo: task
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - internal/execext/exec.go
+    - internal/fingerprint/glob.go
+  setup:
+    apply_tests_from: a6921f48e52f89f98d9da09c8aa816cc3ffff119
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: handle apostrophes in task working directories (#3121) | fix a6921f48e5 (2026-12-20)'

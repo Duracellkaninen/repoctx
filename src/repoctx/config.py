@@ -104,6 +104,8 @@ _EVAL_ALLOWED_TOOLS = [
     "Bash(pnpm exec:*)",
     "Bash(pnpm run:*)",
     "Bash(npx vitest:*)",
+    "Bash(bun run:*)",
+    "Bash(bunx vitest:*)",
     "Bash(git diff:*)",
     "Bash(git log:*)",
     "Bash(git show:*)",
@@ -145,11 +147,27 @@ class EvalConfig(_Strict):
     allowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_ALLOWED_TOOLS))
     disallowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_DISALLOWED_TOOLS))
     work_dir: Path | None = None  # checkouts go here; None = <system temp>/repoctx-eval
+    # Put first on PATH for setup, checks and the agent (e.g. a Node version from fnm),
+    # so eval toolchains don't have to replace system-wide ones.
+    path_prepend: list[Path] = Field(default_factory=list)
 
     @field_validator("work_dir")
     @classmethod
     def _expand_work_dir(cls, v: Path | None) -> Path | None:
         return None if v is None else Path(os.path.expandvars(str(v))).expanduser()
+
+    @field_validator("path_prepend")
+    @classmethod
+    def _expand_path_prepend(cls, v: list[Path]) -> list[Path]:
+        return [Path(os.path.expandvars(str(p))).expanduser() for p in v]
+
+    def env(self) -> dict[str, str]:
+        """Environment for eval subprocesses: os.environ with path_prepend in front of PATH."""
+        env = dict(os.environ)
+        if self.path_prepend:
+            dirs = [str(p) for p in self.path_prepend]
+            env["PATH"] = os.pathsep.join([*dirs, env.get("PATH", "")])
+        return env
 
 
 class Config(_Strict):
@@ -191,6 +209,13 @@ class Config(_Strict):
             ) from None
 
 
+class SetupStep(_Strict):
+    """One way to set up a checkout. The first step whose `when` file exists is used."""
+
+    cmd: str
+    when: str | None = None  # path relative to the checkout, e.g. pnpm-lock.yaml; None = always
+
+
 class RepoConfig(_Strict):
     name: str
     path: Path
@@ -199,7 +224,8 @@ class RepoConfig(_Strict):
     languages: list[Language] = Field(default_factory=list)
     test_cmd: str | None = None
     # Run in each fresh eval checkout before the agent starts (install dependencies).
-    setup_cmd: str | None = None
+    # A list of steps picks a command by which files the checkout has (e.g. its lockfile).
+    setup_cmd: str | list[SetupStep] | None = None
     eval_cutoff: str | None = None
 
     @field_validator("name")
@@ -231,6 +257,16 @@ class RepoConfig(_Strict):
             if lang not in out:
                 out.append(lang)
         return out
+
+    def setup_for(self, checkout: Path) -> str | None:
+        """The setup command for this checkout. Raises ValueError if no step matches."""
+        if self.setup_cmd is None or isinstance(self.setup_cmd, str):
+            return self.setup_cmd
+        for step in self.setup_cmd:
+            if step.when is None or (checkout / step.when).exists():
+                return step.cmd
+        wanted = ", ".join(str(step.when) for step in self.setup_cmd)
+        raise ValueError(f"no setup_cmd step matches this checkout (looked for {wanted})")
 
 
 class ReposFile(_Strict):

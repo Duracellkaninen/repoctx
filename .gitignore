@@ -22,6 +22,7 @@ build/
 # Eval outputs (transcripts can quote repo code)
 eval/runs/
 eval/worktrees/
+eval/preflight/
 
 # Never inside the project, but just in case
 .repoctx/

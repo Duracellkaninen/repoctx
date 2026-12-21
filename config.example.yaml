@@ -68,6 +68,8 @@ eval:                               # headless Claude Code runs; identical for e
     - Bash(pnpm exec:*)
     - Bash(pnpm run:*)
     - Bash(npx vitest:*)
+    - Bash(bun run:*)
+    - Bash(bunx vitest:*)
     - Bash(git diff:*)
     - Bash(git log:*)
     - Bash(git show:*)
@@ -93,3 +95,4 @@ eval:                               # headless Claude Code runs; identical for e
     - Bash(wget:*)
     - Bash(gh:*)
   work_dir: null                    # where checkouts go; null = <system temp>/repoctx-eval
+  path_prepend: []                  # dirs put first on PATH for setup, checks and the agent

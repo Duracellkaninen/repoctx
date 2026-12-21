@@ -5,7 +5,10 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 | Path | What |
 |---|---|
 | `candidates/<repo>.yaml` | Bug-fix commits after each repo's cutoff C (`repoctx eval mine`) |
+| `candidates/<repo>.features.yaml` | Small feature commits after C, sources for convention tasks (`repoctx eval mine --kind feature`) |
 | `tasks/*.yaml` | The 50 curated tasks (you write these). `tasks/_templates/` has one template per type |
+| `tasks/_drafts/` | Shortlisted drafts with checks filled in and the prompt left as a TODO. Folders starting with `_` are skipped |
+| `preflight/<task>.json` | Pre-flight results (gitignored) |
 | `mcp/<cond>.json` | MCP config per condition (A = none; B, C, D come in Phase 5) |
 | `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
 | `grades.jsonl` | Your blind QA grades |
@@ -14,9 +17,23 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 ## Workflow
 1. `repoctx eval mine`: regenerate the candidate lists.
 2. Write tasks in `eval/tasks/`, then check them with `repoctx eval validate`.
-3. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice).
-4. `repoctx eval grade`: blind-grade the QA answers.
-5. `repoctx eval report`: write `REPORT.md`.
+3. `repoctx eval preflight`: for each bug-fix or convention task with a fix commit, run its check without an agent, twice. With only the fix's tests applied it must **fail**; on the fix commit it must **pass**. This costs local CPU only, so run it before spending Claude usage. Results are cached until the task or the repo's setup changes.
+4. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice).
+5. `repoctx eval grade`: blind-grade the QA answers.
+6. `repoctx eval report`: write `REPORT.md`.
+
+## Toolchains
+Checks and agents run in fresh checkouts, so each repo's dependencies are installed by its `setup_cmd` in `repos.yaml`. When a repo's history switched tools, `setup_cmd` can be a list that picks a command by which file the checkout has:
+
+```yaml
+setup_cmd:
+  - {when: pnpm-lock.yaml, cmd: "pnpm install --frozen-lockfile"}
+  - {when: bun.lock, cmd: "bun install --frozen-lockfile"}
+```
+
+`eval.path_prepend` in `config.yaml` puts directories first on PATH for setup, checks and the agent, so an eval toolchain (e.g. a Node version installed with fnm) doesn't have to replace the system one.
+
+On Windows, `npx` can't start binaries that pnpm installed (it looks for them outside `node_modules`). In pnpm checkouts, write checks with `pnpm exec <tool>`; `npx` works for npm and bun installs.
 
 ## Task targets
 - **15 bug fixes:** about 5 per repo. Write each prompt like a user's issue, with no hints about the fix.

@@ -10,7 +10,8 @@ One run = one task x one condition x one repeat:
   4. The agent's changes are saved as a patch. Then, per type:
      - bugfix: the fix commit's test files are copied in, then check.cmd runs (exit 0 = pass);
      - qa: the answer is saved for grading, and file_hit is scored automatically;
-     - convention: check.cmd runs, and the added lines are searched for the helper.
+     - convention: the feature commit's test files are copied in, if the task has one, then
+       check.cmd runs, and the added lines are searched for the helper.
   5. eval/runs/<cond>/<task>.r<n>.json gets everything, including Claude Code version and model.
 """
 
@@ -29,7 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from repoctx.config import EvalConfig
+from repoctx.config import EvalConfig, RepoConfig
 from repoctx.evals import mining
 from repoctx.evals.tasks import ResolvedTask
 
@@ -171,12 +172,15 @@ def _tail(data: bytes | str, n: int = OUTPUT_TAIL_CHARS) -> str:
     return text[-n:]
 
 
-def run_shell(cmd: str, cwd: Path, timeout_s: int) -> dict[str, Any]:
+def run_shell(
+    cmd: str, cwd: Path, timeout_s: int, env: dict[str, str] | None = None
+) -> dict[str, Any]:
     t0 = time.monotonic()
     proc = subprocess.Popen(
         cmd,
         shell=True,
         cwd=cwd,
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,
@@ -235,7 +239,11 @@ def claude_version(ec: EvalConfig) -> str:
 
 
 def run_claude(
-    argv: list[str], cwd: Path, timeout_s: int, transcript: Path
+    argv: list[str],
+    cwd: Path,
+    timeout_s: int,
+    transcript: Path,
+    env: dict[str, str] | None = None,
 ) -> tuple[int | None, bool, str, float]:
     """Returns (exit code or None on timeout, timed_out, stderr tail, wall seconds)."""
     transcript.parent.mkdir(parents=True, exist_ok=True)
@@ -244,7 +252,9 @@ def run_claude(
         tempfile.TemporaryFile() as err,
     ):
         t0 = time.monotonic()
-        proc = subprocess.Popen(argv, cwd=cwd, stdout=out, stderr=err, stdin=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            argv, cwd=cwd, env=env, stdout=out, stderr=err, stdin=subprocess.DEVNULL
+        )
         timed_out = False
         try:
             proc.wait(timeout=timeout_s)
@@ -300,6 +310,16 @@ def token_summary(result: dict[str, Any] | None) -> dict[str, int]:
             totals["cache_creation"] = int(u.get("cache_creation_input_tokens") or 0)
     totals["total"] = sum(totals[k] for k in keys)
     return totals
+
+
+def setup_checkout(ec: EvalConfig, repo: RepoConfig, run_dir: Path) -> dict[str, Any] | None:
+    """Run the repo's setup command for this checkout; None when the repo has none."""
+    try:
+        cmd = repo.setup_for(run_dir)
+    except ValueError as e:
+        return {"cmd": None, "exit_code": None, "passed": False, "timed_out": False,
+                "seconds": 0.0, "output_tail": str(e)}  # fmt: skip
+    return run_shell(cmd, run_dir, ec.timeout_s, ec.env()) if cmd else None
 
 
 # ---------------------------------------------------------------- scoring
@@ -386,14 +406,16 @@ def run_task(
         snapshot = ensure_snapshot(rt.repo.path, rt.checkout, root)
         prepare_run_dir(snapshot, run_dir)
         verify_history(run_dir, rt.repo.path, rt.checkout, [rt.fix] if rt.fix else [])
-        if rt.repo.setup_cmd:
-            record["setup"] = run_shell(rt.repo.setup_cmd, run_dir, ec.timeout_s)
-            if not record["setup"]["passed"]:
+        setup = setup_checkout(ec, rt.repo, run_dir)
+        if setup is not None:
+            record["setup"] = setup
+            if not setup["passed"]:
                 record["status"] = "setup_failed"
                 return _save(record, out_dir / f"{stem}.json")
         base_tree = _tree_of_worktree(run_dir)
 
-        rc, timed_out, stderr, seconds = run_claude(argv, run_dir, ec.timeout_s, transcript)
+        env = ec.env()
+        rc, timed_out, stderr, seconds = run_claude(argv, run_dir, ec.timeout_s, transcript, env)
         events, result, tool_calls = parse_transcript(transcript)
         record["wall_seconds"] = round(seconds, 2)
         answer = (result or {}).get("result") or ""
@@ -430,7 +452,7 @@ def run_task(
         if task.type == "bugfix":
             record["hidden_tests"] = apply_hidden_tests(rt, run_dir)
             assert task.check.cmd
-            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s)
+            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s, env)
             record["passed"] = record["check"]["passed"]
         elif task.type == "qa":
             record["qa"] = qa_scores(rt, answer)
@@ -438,7 +460,7 @@ def run_task(
             if rt.fix:
                 record["hidden_tests"] = apply_hidden_tests(rt, run_dir)
             assert task.check.cmd
-            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s)
+            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s, env)
             regex = task.helper_regex()
             used = bool(regex and regex.search(added_lines(patch.decode("utf-8", "replace"))))
             record["convention"] = {"tests_passed": record["check"]["passed"], "helper_used": used}

@@ -1,0 +1,238 @@
+# Bug-fix drafts for beets: shortlisted from eval/candidates/beets.yaml.
+# This folder is skipped by `repoctx eval validate/run`. To use a task: write its issue
+# text in `prompt`, then move the entry into a file under eval/tasks/.
+# `notes` and `key.files` are for you only; the agent sees nothing but `prompt`.
+tasks:
+- id: beets-bf-7009
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/library/models.py
+  setup:
+    apply_tests_from: 38669c880417b7733116245ee1c355e5c2c66038
+  check:
+    cmd: uv run pytest -p no:cov -q test/test_library.py
+    timeout_s: 900
+  notes: 'fix(library): don''t let an empty leading path field escape the base directory (#7009) | fix
+    38669c8804 (2026-09-13)'
+- id: beets-bf-6992
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/importadded.py
+  setup:
+    apply_tests_from: 8ff715baf0a72c44a083bfced845fdf98fdd428a
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_importadded_convert.py
+    timeout_s: 900
+  notes: 'importadded: preserve_write_mtimes targets the written file, not the source (#6992) | fix 8ff715baf0
+    (2026-09-21)'
+- id: beets-bf-6844
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/util/layout.py
+  setup:
+    apply_tests_from: 6ce30baa45fce46afedbbdcafed989862adf758a
+  check:
+    cmd: uv run pytest -p no:cov -q test/util/test_layout.py
+    timeout_s: 900
+  notes: 'fix(util): split_into_lines merges a word split across 2+ colored spans (#6844) | fix 6ce30baa45
+    (2026-09-29)'
+- id: beets-bf-7076
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/ui/commands/update.py
+  setup:
+    apply_tests_from: 4442a420b4f80d10a35ac642a72d3fb61c699a95
+  check:
+    cmd: uv run pytest -p no:cov -q test/ui/commands/test_update.py
+    timeout_s: 900
+  notes: 'update: continue when an item or album can''t be moved (#2419) (#7076) | fix 4442a420b4 (2026-10-21)'
+- id: beets-bf-7052
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/titlecase.py
+  setup:
+    apply_tests_from: 04867c8803f68dcf230010942089f58c3046c191
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_titlecase.py
+    timeout_s: 900
+  notes: 'titlecase: fix separator split when replace changes length (#7052) | fix 04867c8803 (2026-11-01)'
+- id: beets-bf-7116
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/web/__init__.py
+  setup:
+    apply_tests_from: 8ddf5830ba9b116b21c586fedc13f29658385ca5
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_web.py
+    timeout_s: 900
+  notes: Fix FileNotFoundError in web plugin with relative paths (#7116) | fix 8ddf5830ba (2026-11-08)
+- id: beets-bf-6846
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/util/functemplate.py
+  setup:
+    apply_tests_from: c67944a3215a7bd6f533b62bc7d8da438fa710bb
+  check:
+    cmd: uv run pytest -p no:cov -q test/util/test_functemplate.py
+    timeout_s: 900
+  notes: 'fix(functemplate): empty ${} inside a call argument truncates the argument list (#6846) | fix
+    c67944a321 (2026-11-14)'
+- id: beets-bf-7156
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/importer/tasks.py
+  setup:
+    apply_tests_from: 9501e0857f9513f855fa46f5c580017b7f04d632
+  check:
+    cmd: uv run pytest -p no:cov -q --deselect test/test_importer.py::TestImportFormat test/test_importer.py
+    timeout_s: 900
+  notes: 'importer: use library field names for duplicate detection of applied matches (#7156) | fix 9501e0857f
+    (2026-11-15)'
+- id: beets-bf-7095
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/lyrics.py
+  setup:
+    apply_tests_from: ee6e08a7c85f7c5ae16ad8b5d5953a04bf633952
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_lyrics.py
+    timeout_s: 900
+  notes: 'lyrics: keep synced LRCLib lyrics that end with a blank line (#7095) | fix ee6e08a7c8 (2026-11-15)'
+- id: beets-bf-7185
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/ui/commands/import_/__init__.py
+  setup:
+    apply_tests_from: ad27129f48cb56030734c4a9ddadbfb826d0cbdc
+  check:
+    cmd: uv run pytest -p no:cov -q test/ui/commands/test_import.py
+    timeout_s: 900
+  notes: Fix --from-logfile parsing when semicolons appear in paths (#7185) | fix ad27129f48 (2026-11-19)
+- id: beets-bf-7077
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/zero.py
+  setup:
+    apply_tests_from: 458390ea297496ea7f0a8629e5453dee59b722d9
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_zero.py
+    timeout_s: 900
+  notes: 'zero: preserve paired and aliased fields when using keep_fields (#7069) (#7077) | fix 458390ea29
+    (2026-11-21)'
+- id: beets-bf-7171
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/dbcore/db.py
+  setup:
+    apply_tests_from: 3b34ac8cb8d3054e189e91df011eee808c97d0b7
+  check:
+    cmd: uv run pytest -p no:cov -q test/library/test_migrations.py
+    timeout_s: 900
+  notes: Fix empty db migration backup (#7171) | fix 3b34ac8cb8 (2026-11-25)
+- id: beets-bf-6821
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beetsplug/playlist.py
+  setup:
+    apply_tests_from: 053d78fce2ffc03ac855f924be97356d778d7bb3
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_playlist.py
+    timeout_s: 900
+  notes: Fix 6784 - playlist plugin support for current beets libraries (relative paths) (#6821) | fix
+    053d78fce2 (2026-11-27)
+- id: beets-bf-7120
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/dbcore/db.py
+  setup:
+    apply_tests_from: 34723d89499a067a3956295efafd34ebfbd820d1
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_bareasc.py
+    timeout_s: 900
+  notes: 'Bareasc: Fix handle null column (#7120) | fix 34723d8949 (2026-12-07)'
+- id: beets-bf-7245
+  type: bugfix
+  repo: beets
+  prompt: |
+    TODO: write the issue text: what you did, what you expected, what happened.
+    No hints about where the bug is or how to fix it.
+  key:
+    files:
+    - beets/util/extension.py
+  setup:
+    apply_tests_from: c7422d1933b294f9d39ebd19ed47cc201473be1d
+  check:
+    cmd: uv run pytest -p no:cov -q --deselect test/test_importer.py::TestImportFormat test/test_importer.py
+      test/util/test_extension.py
+    timeout_s: 900
+  notes: 'fix(extension): prevent remux_mp3_in_wav from deleting .mp3 files (#7245) | fix c7422d1933 (2026-12-20)'

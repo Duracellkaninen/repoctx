@@ -352,3 +352,132 @@ def test_report_without_runs(tmp_path):
     text = report.render([], {}, "")
     assert "No runs yet" in text
     assert report.NOTES_START in text
+
+
+# ---------------------------------------------------------------- setup steps, PATH, preflight
+
+
+def test_setup_steps_pick_by_file(tmp_path):
+    from repoctx.config import RepoConfig
+
+    steps = [{"when": "pnpm-lock.yaml", "cmd": "pnpm i"}, {"when": "bun.lock", "cmd": "bun i"}]
+    repo = RepoConfig.model_validate(
+        {"name": "r", "path": str(tmp_path), "privacy": "shareable", "setup_cmd": steps}
+    )
+    with pytest.raises(ValueError, match="pnpm-lock.yaml, bun.lock"):
+        repo.setup_for(tmp_path)
+    (tmp_path / "bun.lock").write_text("", encoding="utf-8")
+    assert repo.setup_for(tmp_path) == "bun i"
+    (tmp_path / "pnpm-lock.yaml").write_text("", encoding="utf-8")
+    assert repo.setup_for(tmp_path) == "pnpm i"
+    plain = RepoConfig.model_validate({"name": "p", "path": "x", "privacy": "shareable"})
+    assert plain.setup_for(tmp_path) is None
+
+
+def test_eval_env_prepends_path(monkeypatch, tmp_path):
+    import os
+
+    from repoctx.config import EvalConfig
+
+    monkeypatch.setenv("PATH", "orig")
+    monkeypatch.setenv("TOOLS", str(tmp_path))
+    env = EvalConfig(path_prepend=["$TOOLS/node", "~/bin"]).env()
+    first, second, rest = env["PATH"].split(os.pathsep)
+    assert Path(first) == tmp_path / "node"
+    assert Path(second) == Path.home() / "bin"
+    assert rest == "orig"
+    assert EvalConfig().env()["PATH"] == "orig"
+
+
+def _set_setup(proj, setup):
+    data = yaml.safe_load(Path("repos.yaml").read_text(encoding="utf-8"))
+    data["repos"][0]["setup_cmd"] = setup
+    Path("repos.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def test_preflight_verdicts(proj):
+    from repoctx.evals import preflight
+
+    never = f'"{PY}" -c "pass"'
+    always_fail = f'"{PY}" -c "import sys; sys.exit(1)"'
+    extra = [
+        {"id": "calc-bf-weak", "type": "bugfix", "repo": "calc", "prompt": "BUG: x",
+         "setup": {"apply_tests_from": proj.fix}, "check": {"cmd": never}},
+        {"id": "calc-bf-broken", "type": "bugfix", "repo": "calc", "prompt": "BUG: y",
+         "setup": {"apply_tests_from": proj.fix}, "check": {"cmd": always_fail}},
+    ]  # fmt: skip
+    write_tasks(proj.tasks + extra)
+    result = cli.invoke(app, ["eval", "preflight"])
+    assert result.exit_code == 1, result.output  # two tasks need attention
+    ids = ["calc-bf-01", "calc-bf-weak", "calc-bf-broken", "calc-conv-01"]
+    verdicts = {t: preflight.load_result(preflight.PREFLIGHT_DIR, t)["verdict"] for t in ids}
+    assert verdicts == {
+        "calc-bf-01": "ok",
+        "calc-bf-weak": "passes_without_fix",
+        "calc-bf-broken": "fails_with_fix",
+        "calc-conv-01": "info",
+    }
+    ok = preflight.load_result(preflight.PREFLIGHT_DIR, "calc-bf-01")
+    assert ok["before"]["hidden_tests"] == ["tests/test_add.py"]
+    assert ok["before"]["commit"] == proj.c1 and ok["after"]["commit"] == proj.fix
+    assert not list((proj.tmp / "work" / "preflight").rglob("calc.py"))  # checkouts removed
+
+    again = cli.invoke(app, ["eval", "preflight", "--task", "calc-bf-01"])
+    assert again.exit_code == 0, again.output
+    assert "(cached)" in again.output
+    _set_setup(proj, f'"{PY}" -c "pass"')  # changing setup invalidates the cache
+    redo = cli.invoke(app, ["eval", "preflight", "--task", "calc-bf-01"])
+    assert "(cached)" not in redo.output and "OK" in redo.output
+
+
+def test_convention_task_from_feature_commit(proj, monkeypatch):
+    from repoctx.evals import preflight
+
+    conv = {"id": "calc-conv-feat", "type": "convention", "repo": "calc",
+            "prompt": "FEATURE: make add work.", "key": {"helper": "clamp"},
+            "setup": {"apply_tests_from": proj.fix},
+            "check": {"cmd": f'"{PY}" tests/test_add.py'}}  # fmt: skip
+    rt = resolve_task(task(**conv), registry())
+    assert (rt.checkout, rt.fix) == (proj.c1, proj.fix)
+    assert [c.path for c in rt.hidden_tests] == ["tests/test_add.py"]
+
+    write_tasks([conv])
+    result = cli.invoke(app, ["eval", "preflight"])
+    assert result.exit_code == 0, result.output
+    assert preflight.load_result(preflight.PREFLIGHT_DIR, "calc-conv-feat")["verdict"] == "ok"
+
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "noop")
+    run = cli.invoke(app, ["eval", "run", "--cond", "A"])
+    assert run.exit_code == 0, run.output
+    [rec] = runner.load_records()
+    assert (rec["checkout"], rec["hidden_tests"]) == (proj.c1, ["tests/test_add.py"])
+    assert rec["convention"] == {"tests_passed": False, "helper_used": True}  # add still broken
+    assert rec["passed"] is False
+
+
+def test_preflight_and_run_use_setup_steps(proj, monkeypatch):
+    from repoctx.evals import preflight
+
+    marker = f"\"{PY}\" -c \"open('setup_ran', 'w').close()\""
+    _set_setup(
+        proj, [{"when": "no-such.lock", "cmd": "exit 1"}, {"when": "calc.py", "cmd": marker}]
+    )
+    write_config(proj.tmp, path_prepend=[str(proj.tmp / "tools")])
+    tasks = [
+        dict(
+            proj.tasks[2],
+            check={"cmd": f'"{PY}" -c "import os; assert os.path.exists(\'setup_ran\')"'},
+        )
+    ]
+    write_tasks(tasks)
+    result = cli.invoke(app, ["eval", "preflight"])
+    assert result.exit_code == 0, result.output
+    side = preflight.load_result(preflight.PREFLIGHT_DIR, "calc-conv-01")["at_cutoff"]
+    assert side["setup"]["cmd"] == marker and side["check"]["passed"]
+
+    _set_setup(proj, [{"when": "no-such.lock", "cmd": "exit 1"}])
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "noop")
+    cli.invoke(app, ["eval", "run", "--cond", "A"])
+    [rec] = runner.load_records()
+    assert rec["status"] == "setup_failed"
+    assert "looked for no-such.lock" in rec["setup"]["output_tail"]

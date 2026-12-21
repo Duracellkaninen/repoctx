@@ -141,7 +141,7 @@ def test_cli_mine_writes_yaml_and_refuses_private(repo, tmp_path):
     runner = CliRunner()
     result = runner.invoke(app, ["eval", "mine"])
     assert result.exit_code == 0, result.output
-    assert "proj: 1 candidates" in result.output
+    assert "proj: 1 fix candidates" in result.output
     assert "hidden" not in result.output
     data = yaml.safe_load((tmp_path / "eval/candidates/proj.yaml").read_text(encoding="utf-8"))
     assert data["cutoff"] == cutoff
@@ -184,3 +184,31 @@ def test_messages_drop_trailers_and_emails(repo):
     [c] = mining.mine("proj", repo.path, cutoff).candidates
     assert c.message == "fix: handle empty input\n\nReported in chat by <email>."
     assert "Alice" not in c.message and "@" not in c.message
+
+
+def test_feature_titles():
+    yes = [
+        "feat(bearer-auth): allow MessageFunction to return a Response (#5269)",
+        "subsonicupdate: add a command to trigger a library scan (#7087)",
+        "Add --json flag",
+        "lyrics: support synced lyrics",
+    ]
+    no = ["fix: add missing check", "docs: add example", "refactor: move helper"]
+    assert all(mining.is_feature_title(t) for t in yes)
+    assert not any(mining.is_feature_title(t) for t in no[1:])
+
+
+def test_mine_features(repo, tmp_path):
+    cutoff = repo.git("rev-parse", "HEAD")
+    repo.commit("feat(app): add a --json flag", {"src/app.py": 20, "test/test_app.py": 8})
+    repo.commit("fix: add missing check", {"src/app.py": 3, "test/test_app.py": 2})
+    repo.commit("feat: no tests", {"src/app.py": 4})
+    result = mining.mine("proj", repo.path, cutoff, kind="feature")
+    assert [c.title for c in result.candidates] == ["feat(app): add a --json flag"]
+    assert result.reasons["no feature keyword"] == 1
+    assert result.reasons["no test added or changed"] == 1
+    out = tmp_path / "proj.features.yaml"
+    mining.write_candidates(result, out)
+    assert "--kind feature" in out.read_text(encoding="utf-8").splitlines()[0]
+    with pytest.raises(ValueError, match="kind"):
+        mining.mine("proj", repo.path, cutoff, kind="chore")
