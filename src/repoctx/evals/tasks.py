@@ -1,10 +1,10 @@
-"""Eval task files (PLAN.md Phase 1, task 5): schema, loading and checks against the repos.
+"""Eval task files: schema, loading and checks against the repos.
 
 Files live in eval/tasks/. A file holds either one task (a mapping with `id`) or several
 (a mapping with a `tasks:` list). Files and folders whose name starts with `_` are skipped,
 so eval/tasks/_templates/ is never loaded.
 
-Leakage rules enforced here (PLAN.md §5 Phase 1, §6):
+Leakage rules enforced here:
 - every task uses its repo's cutoff C (`eval_cutoff` in repos.yaml);
 - qa and convention tasks are answered on the code at C;
 - bug-fix tasks start from a commit at or after C (default: the fix commit's parent), so the fix

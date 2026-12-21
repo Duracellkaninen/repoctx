@@ -2,6 +2,10 @@
 /config.yaml
 /repos.yaml
 
+# Local working notes (project plan and progress log), kept off the remote
+/PLAN.md
+/PROGRESS.md
+
 # Personal Claude Code overrides
 .claude/settings.local.json
 

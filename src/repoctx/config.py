@@ -61,7 +61,7 @@ class ThroughputAssumptions(_Strict):
 
 
 class WikiConfig(_Strict):
-    # UNVERIFIED until Phase 4 (PLAN.md §10): confirm exact Hugging Face repo IDs.
+    # UNVERIFIED until Phase 4: confirm exact Hugging Face repo IDs.
     model_id: str = "Qwen/Qwen3.6-27B-FP8"
     fallback_model_id: str = "Qwen/Qwen4-35B-A3B"
     gpu: str = "L40S"
@@ -134,7 +134,7 @@ _EVAL_DISALLOWED_TOOLS = [
 
 
 class EvalConfig(_Strict):
-    """Headless Claude Code settings shared by every condition (PLAN.md §6 fairness)."""
+    """Headless Claude Code settings shared by every condition, so comparisons are fair."""
 
     claude_cmd: list[str] = Field(default_factory=lambda: ["claude"])
     model: str | None = "claude-opus-5-5"  # pinned so later conditions use the same model

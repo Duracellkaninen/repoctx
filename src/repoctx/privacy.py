@@ -1,6 +1,6 @@
 """The single choke point for privacy decisions.
 
-Rules (PLAN.md §2.1):
+Rules:
 - A repo is private unless it is explicitly marked `privacy: shareable` (fail closed).
 - The `agents` profile (Claude Code, Cursor, Codex) never sees private repos, whatever the
   config says.

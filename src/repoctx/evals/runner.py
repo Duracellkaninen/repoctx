@@ -1,4 +1,4 @@
-"""Run headless Claude Code on eval tasks (PLAN.md Phase 1, task 6).
+"""Run headless Claude Code on eval tasks.
 
 One run = one task x one condition x one repeat:
   1. A per-checkout "snapshot" clone is made once: history cut at the checkout commit, every other

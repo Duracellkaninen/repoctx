@@ -1,4 +1,4 @@
-"""Blind grading of QA answers (PLAN.md Phase 1, task 7).
+"""Blind grading of QA answers.
 
 Answers from all conditions are shuffled together and shown without their condition. Grades go to
 eval/grades.jsonl, keyed by run and tied to a hash of the answer: if a run is redone and its answer

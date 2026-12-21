@@ -1,4 +1,4 @@
-"""eval/REPORT.md writer (PLAN.md Phase 1, task 8). Numbers go in exactly as measured.
+"""eval/REPORT.md writer. Numbers go in exactly as measured.
 
 Anything you write between the NOTES markers survives regeneration.
 """
@@ -163,7 +163,7 @@ def render(records: list[dict[str, Any]], grades: dict[str, dict[str, Any]], not
         "versions of them in training. Cutoffs and bug fixes are after its June 2026 training "
         "cutoff, but answers about older code may come partly from memory. Every condition shares "
         "this advantage.",
-        "- With 25 QA items, differences under about 10 points are noise (PLAN.md §5).",
+        "- With 25 QA items, differences under about 10 points are noise.",
         "- Claude cost is the API-equivalent figure Claude Code reports. Runs use the Claude plan, "
         "not the cloud budget.",
         "",

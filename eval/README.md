@@ -1,6 +1,6 @@
 # Eval
 
-Measures whether repoctx helps coding agents. See PLAN.md §5 (Phase 1, Phase 6) and §6.
+Measures whether repoctx helps coding agents: the same tasks are run by headless Claude Code under each condition, then scored. Conditions: **A** no MCP servers, **B** Serena only, **C** repoctx only, **D** Serena + repoctx (`eval/mcp/<cond>.json`).
 
 | Path | What |
 |---|---|
@@ -35,5 +35,5 @@ The cutoffs are after the eval model's training data cutoff (June 2026). For QA 
 - **Extension:** How would you add a new X (plugin, middleware, task option)? Which existing one is the best model to copy?
 - **Testing:** How do the tests for X build their fixtures? Which helper do they use?
 
-## Fairness (PLAN.md §6)
+## Fairness
 Every condition gets the same prompt text, the same `--max-turns` and a fresh checkout per run. Each run file records the Claude Code version and model. Runs can't see git history after their checkout commit, and web tools are disabled.

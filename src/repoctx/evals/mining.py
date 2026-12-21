@@ -1,4 +1,4 @@
-"""Mine candidate bug-fix commits made after a cutoff commit C (PLAN.md Phase 1, task 1).
+"""Mine candidate bug-fix commits made after a cutoff commit C.
 
 Every commit on the first-parent history of HEAD after C is judged as one unit, diffed against its
 first parent. That covers squash-merged PRs (task, hono) and merge commits (beets) the same way.
