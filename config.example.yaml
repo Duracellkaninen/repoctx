@@ -33,8 +33,12 @@ wiki:
 
 embed:
   model_id: Qwen/Qwen3-Embedding-0.6B
-  where: local                      # local | modal
-  batch_size: 16
+  revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  where: local                      # local | modal: where code is embedded (queries always local)
+  batch_size: 16                    # local only
+  query_instruction: >-              # put before each query, as the model expects
+    Given a question or a bug report about a codebase, retrieve the source code that is needed to
+    answer it or fix it
 
 search:
   mode: bm25                        # bm25 | dense | hybrid
@@ -46,6 +50,7 @@ search:
     symbol: 3.0
     path: 2.0
   test_factor: 0.5                  # scores of test files are multiplied by this
+  dense_test_factor: 0.8            # the same for vector search
   max_per_file: 2                   # results from the same file
 
 mcp:

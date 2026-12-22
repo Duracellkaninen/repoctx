@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections import Counter
-from dataclasses import dataclass
 
 from repoctx.config import SearchConfig
 from repoctx.index.terms import split_identifier
+from repoctx.search.hits import Hit
 
 # English words that carry no meaning in a question. They are rare in code, so BM25 would
 # otherwise give them a high weight.
@@ -27,18 +26,6 @@ STOPWORDS = frozenset(_STOPWORDS.split())
 _TOKEN_RE = re.compile(r"\w+")
 
 
-@dataclass(frozen=True)
-class Hit:
-    chunk_id: int
-    path: str
-    start_line: int
-    end_line: int
-    symbol: str | None
-    kind: str
-    score: float  # higher is better; only comparable within one query
-    text: str
-
-
 def query_terms(query: str) -> list[str]:
     """The words to look for: `parseBody` also searches for `parse` and `body`."""
     seen: dict[str, None] = {}
@@ -53,7 +40,8 @@ def fts_query(terms: list[str]) -> str:
     return " OR ".join(f'"{t}"' for t in terms)  # quoted, so nothing is read as FTS syntax
 
 
-def search(con: sqlite3.Connection, query: str, k: int, cfg: SearchConfig) -> list[Hit]:
+def rank(con: sqlite3.Connection, query: str, cfg: SearchConfig) -> list[Hit]:
+    """Chunks that contain at least one of the query's words, best first."""
     terms = query_terms(query)
     if not terms:
         return []
@@ -65,16 +53,8 @@ def search(con: sqlite3.Connection, query: str, k: int, cfg: SearchConfig) -> li
         FROM (SELECT rowid, bm25(chunks_fts, ?, ?, ?, ?) AS score
               FROM chunks_fts WHERE chunks_fts MATCH ?) m
         JOIN chunks c ON c.id = m.rowid JOIN files f ON f.id = c.file_id
-        ORDER BY score DESC, c.id
+        ORDER BY score DESC, c.id LIMIT 1000
         """,
         (cfg.test_factor, w.text, w.terms, w.symbol, w.path, fts_query(terms)),
     )
-    hits: list[Hit] = []
-    per_file: Counter[str] = Counter()
-    for hit in (Hit(*r) for r in rows):
-        if per_file[hit.path] < cfg.max_per_file:
-            per_file[hit.path] += 1
-            hits.append(hit)
-            if len(hits) == k:
-                break
-    return hits
+    return [Hit(*r) for r in rows]

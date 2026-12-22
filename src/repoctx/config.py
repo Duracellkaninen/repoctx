@@ -73,8 +73,13 @@ class WikiConfig(_Strict):
 
 class EmbedConfig(_Strict):
     model_id: str = "Qwen/Qwen3-Embedding-0.6B"
-    where: Literal["local", "modal"] = "local"
-    batch_size: int = 16
+    revision: str = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"  # pinned, so vectors stay comparable
+    where: Literal["local", "modal"] = "local"  # where chunks are embedded; queries always locally
+    batch_size: Annotated[int, Field(gt=0)] = 16  # local only
+    query_instruction: str = (
+        "Given a question or a bug report about a codebase, retrieve the source code that is "
+        "needed to answer it or fix it"
+    )
 
 
 class SearchWeights(_Strict):
@@ -93,6 +98,7 @@ class SearchConfig(_Strict):
     weights: SearchWeights = SearchWeights()
     # Scores of test files are multiplied by this: they repeat the names of what they test.
     test_factor: Annotated[float, Field(gt=0, le=1)] = 0.5
+    dense_test_factor: Annotated[float, Field(gt=0, le=1)] = 0.8  # the same for vector search
     max_per_file: Annotated[int, Field(gt=0)] = 2  # so one file can't fill the results
 
 

@@ -19,10 +19,11 @@ from pathlib import Path
 from repoctx import privacy
 from repoctx.config import RepoConfig
 from repoctx.index.chunker import CHUNKER_VERSION, ParsedFile, parse_file
+from repoctx.index.embed import embed_hash
 from repoctx.index.terms import split_identifier, terms_for
 from repoctx.index.walker import Entry, Source, content_skip_reason, is_test_path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _MIN_SQLITE = (3, 43)  # contentless FTS tables with deletes
 
 _SCHEMA = """
@@ -47,9 +48,11 @@ CREATE TABLE chunks (
     kind TEXT NOT NULL,
     part INTEGER NOT NULL,
     content_hash TEXT NOT NULL,
+    embed_hash TEXT NOT NULL,  -- finds its vector in embeddings.sqlite
     text TEXT NOT NULL
 );
 CREATE INDEX chunks_file ON chunks(file_id);
+CREATE INDEX chunks_embed ON chunks(embed_hash, file_id);
 CREATE TABLE definitions (
     name TEXT NOT NULL,
     qualified TEXT NOT NULL,
@@ -245,8 +248,18 @@ def _add_file(con: sqlite3.Connection, e: Entry, sha: str, data: bytes) -> None:
     for c in parsed.chunks:
         chunk_id = con.execute(
             "INSERT INTO chunks (file_id, start_line, end_line, symbol, kind, part, content_hash,"
-            " text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (file_id, c.start_line, c.end_line, c.symbol, c.kind, c.part, c.content_hash, c.text),
+            " embed_hash, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                file_id,
+                c.start_line,
+                c.end_line,
+                c.symbol,
+                c.kind,
+                c.part,
+                c.content_hash,
+                embed_hash(e.path, c.symbol, c.text),
+                c.text,
+            ),
         ).lastrowid
         con.executemany(
             "INSERT INTO definitions VALUES (?, ?, ?, ?, ?)",

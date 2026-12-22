@@ -25,7 +25,7 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
    - `repoctx eval grade` lets you grade whatever it left open.
    - `repoctx eval grade --check 5` lets you grade 5 random answers yourself without seeing its grades. The report shows how often you agreed. Keep `judge_model` and `judge_effort` the same for every condition.
-6. `repoctx eval retrieval`: measure whether `repoctx search` finds the key files of each question. It uses no model, so it's free and takes seconds. Don't tune the search on these questions; use the reserves in `tasks/_drafts/qa.yaml` or bug fixes from `candidates/` that aren't tasks.
+6. `repoctx eval retrieval`: measure whether `repoctx search` finds the key files of each question. `--mode dense` and `--mode hybrid` measure the optional search by meaning; run `repoctx embed <repo> --at <cutoff>` first. It uses no model, so it's free and takes seconds. Don't tune the search on these questions; use the reserves in `tasks/_drafts/qa.yaml` or bug fixes from `candidates/` that aren't tasks.
 7. `repoctx eval report`: write `REPORT.md`.
 
 ## Toolchains

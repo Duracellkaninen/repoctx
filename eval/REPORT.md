@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-22 22:57 UTC by `repoctx eval report`. Numbers are exactly as measured.
+Generated 2026-12-22 23:36 UTC by `repoctx eval report`. Numbers are exactly as measured.
 
 - Runs: 47 · conditions: A · repeats: 1
 - Claude Code: 2.1.353 (Claude Code) · models: claude-sonnet-5 · effort: medium
@@ -34,6 +34,14 @@ The question is the search query; no agent or model is involved. Recall@k is the
 | bm25 | hono | 8 | 69% | 73% | 0.72 |
 | bm25 | task | 9 | 39% | 70% | 0.57 |
 | bm25 | all | 25 | 61% | 75% | 0.68 |
+| dense | beets | 8 | 83% | 83% | 0.81 |
+| dense | hono | 8 | 58% | 69% | 0.68 |
+| dense | task | 9 | 41% | 48% | 0.61 |
+| dense | all | 25 | 60% | 66% | 0.70 |
+| hybrid | beets | 8 | 83% | 83% | 0.88 |
+| hybrid | hono | 8 | 56% | 73% | 0.69 |
+| hybrid | task | 9 | 39% | 59% | 0.66 |
+| hybrid | all | 25 | 59% | 71% | 0.74 |
 
 ## Caveats
 
@@ -73,4 +81,12 @@ The question is the search query; no agent or model is involved. Recall@k is the
 - The settings were not tuned on these 25 questions. They were checked on 14 reserve questions and 103 bug fixes that are not in the eval (with the commit message as the query). There, recall@5 was 82% and 86%, so those were easier than the eval questions.
 - On that data, the column weights hardly mattered. Ranking test files lower did: without it, recall@5 fell from 82% to 63% on the reserve questions and from 86% to 78% on the bug fixes.
 - An agent can search several times with its own words, so these numbers don't predict how well it does with repoctx.
+
+### Search by meaning (dense) and combined (hybrid)
+
+- **Decision: BM25 stays the default and embeddings stay off.** The rule, set before measuring, was that hybrid must beat BM25 by at least 3 points of recall@5. It scored 59%, against 61% for BM25.
+- With 25 questions the difference is within noise: hybrid was better on 2 questions, worse on 3 and the same on 20 (95% range of the difference: -10 to +4 points). So this shows no gain from embeddings, not that they hurt.
+- Hybrid did put the first useful result higher (MRR 0.74 against 0.68), but it found fewer of the key files in the first 10 results (71% against 75%).
+- The query instruction and the weight of test files were chosen on the same 14 reserve questions and 103 bug fixes as for BM25. There, hybrid was 3 to 4 points better than BM25, which did not carry over to the eval questions.
+- Embeddings also cost more to run: a separate model (Qwen3-Embedding-0.6B) that takes about 20 seconds to load, and hours of CPU time or a GPU to embed a repo the first time.
 <!-- NOTES:END -->

@@ -1,6 +1,6 @@
 {
   "bm25": {
-    "measured_at": "2026-12-22T22:56:16+00:00",
+    "measured_at": "2026-12-22T23:34:49+00:00",
     "search": {
       "mode": "bm25",
       "rrf_k": 60,
@@ -12,6 +12,7 @@
         "path": 2.0
       },
       "test_factor": 0.5,
+      "dense_test_factor": 0.8,
       "max_per_file": 2
     },
     "chunker_version": 1,
@@ -354,6 +355,738 @@
           4,
           8,
           7
+        ]
+      }
+    ]
+  },
+  "dense": {
+    "measured_at": "2026-12-22T23:35:23+00:00",
+    "search": {
+      "mode": "dense",
+      "rrf_k": 60,
+      "k_default": 10,
+      "weights": {
+        "text": 1.0,
+        "terms": 1.0,
+        "symbol": 3.0,
+        "path": 2.0
+      },
+      "test_factor": 0.5,
+      "dense_test_factor": 0.8,
+      "max_per_file": 2
+    },
+    "embed": {
+      "model_id": "Qwen/Qwen3-Embedding-0.6B",
+      "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+      "batch_size": 16,
+      "query_instruction": "Given a question or a bug report about a codebase, retrieve the source code that is needed to answer it or fix it"
+    },
+    "chunker_version": 1,
+    "summary": {
+      "beets": {
+        "recall@5": 0.8333333333333334,
+        "recall@10": 0.8333333333333334,
+        "mrr": 0.8125,
+        "tasks": 8
+      },
+      "hono": {
+        "recall@5": 0.5833333333333334,
+        "recall@10": 0.6875,
+        "mrr": 0.6805555555555556,
+        "tasks": 8
+      },
+      "task": {
+        "recall@5": 0.4074074074074074,
+        "recall@10": 0.48148148148148145,
+        "mrr": 0.6111111111111112,
+        "tasks": 9
+      },
+      "all": {
+        "recall@5": 0.6,
+        "recall@10": 0.66,
+        "mrr": 0.6977777777777778,
+        "tasks": 25
+      }
+    },
+    "tasks": [
+      {
+        "task": "beets-qa-01",
+        "repo": "beets",
+        "key_files": [
+          "beets/dbcore/db.py",
+          "beets/dbcore/query.py",
+          "beets/library/models.py"
+        ],
+        "ranks": [
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "task": "beets-qa-02",
+        "repo": "beets",
+        "key_files": [
+          "beets/importer/stages.py"
+        ],
+        "ranks": [
+          2
+        ]
+      },
+      {
+        "task": "beets-qa-03",
+        "repo": "beets",
+        "key_files": [
+          "beets/importer/stages.py",
+          "beets/importer/tasks.py"
+        ],
+        "ranks": [
+          3,
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-04",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/plexupdate.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-05",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/convert.py",
+          "beets/importer/tasks.py",
+          "beets/importer/session.py"
+        ],
+        "ranks": [
+          1,
+          5,
+          null
+        ]
+      },
+      {
+        "task": "beets-qa-06",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/badfiles.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-09",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/tidal/__init__.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-11",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/lyrics.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "hono-qa-01",
+        "repo": "hono",
+        "key_files": [
+          "src/router/smart-router/router.ts",
+          "src/hono.ts",
+          "src/router/reg-exp-router/router.ts"
+        ],
+        "ranks": [
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "task": "hono-qa-02",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/cache/index.ts",
+          "src/utils/body.ts",
+          "src/request.ts"
+        ],
+        "ranks": [
+          1,
+          6,
+          3
+        ]
+      },
+      {
+        "task": "hono-qa-04",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/etag/index.ts",
+          "src/context.ts"
+        ],
+        "ranks": [
+          1,
+          5
+        ]
+      },
+      {
+        "task": "hono-qa-05",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/method-not-allowed/index.ts",
+          "src/compose.ts"
+        ],
+        "ranks": [
+          1,
+          null
+        ]
+      },
+      {
+        "task": "hono-qa-07",
+        "repo": "hono",
+        "key_files": [
+          "src/adapter/aws-lambda/handler.ts",
+          "src/middleware/compress/index.ts"
+        ],
+        "ranks": [
+          1,
+          4
+        ]
+      },
+      {
+        "task": "hono-qa-10",
+        "repo": "hono",
+        "key_files": [
+          "src/client/client.ts",
+          "src/client/types.ts"
+        ],
+        "ranks": [
+          null,
+          9
+        ]
+      },
+      {
+        "task": "hono-qa-12",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/jwk/jwk.ts",
+          "src/utils/jwt/jwt.ts"
+        ],
+        "ranks": [
+          1,
+          3
+        ]
+      },
+      {
+        "task": "hono-qa-13",
+        "repo": "hono",
+        "key_files": [
+          "src/router.ts",
+          "src/hono-base.ts"
+        ],
+        "ranks": [
+          null,
+          3
+        ]
+      },
+      {
+        "task": "task-qa-01",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/sources_checksum.go",
+          "internal/fingerprint/sources_timestamp.go",
+          "task.go"
+        ],
+        "ranks": [
+          5,
+          3,
+          null
+        ]
+      },
+      {
+        "task": "task-qa-02",
+        "repo": "task",
+        "key_files": [
+          "errors/errors_task.go",
+          "cmd/task/task.go",
+          "errors/errors.go"
+        ],
+        "ranks": [
+          1,
+          6,
+          3
+        ]
+      },
+      {
+        "task": "task-qa-05",
+        "repo": "task",
+        "key_files": [
+          "internal/hash/hash.go",
+          "taskfile/ast/task.go",
+          "task.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "task": "task-qa-06",
+        "repo": "task",
+        "key_files": [
+          "taskfile/reader.go",
+          "taskfile/node_http.go"
+        ],
+        "ranks": [
+          1,
+          4
+        ]
+      },
+      {
+        "task": "task-qa-08",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/glob.go",
+          "internal/fingerprint/sources_checksum.go",
+          "internal/fingerprint/sources_timestamp.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "task": "task-qa-09",
+        "repo": "task",
+        "key_files": [
+          "taskfile/ast/graph.go",
+          "taskfile/ast/tasks.go",
+          "taskfile/ast/include.go"
+        ],
+        "ranks": [
+          null,
+          3,
+          1
+        ]
+      },
+      {
+        "task": "task-qa-10",
+        "repo": "task",
+        "key_files": [
+          "internal/flags/flags.go",
+          "cmd/task/task.go",
+          "setup.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          6
+        ]
+      },
+      {
+        "task": "task-qa-13",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/checker.go",
+          "internal/fingerprint/sources.go",
+          "internal/fingerprint/fingerprinter.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          1
+        ]
+      },
+      {
+        "task": "task-qa-14",
+        "repo": "task",
+        "key_files": [
+          "internal/templater/secrets.go",
+          "variables.go",
+          "task.go"
+        ],
+        "ranks": [
+          1,
+          null,
+          null
+        ]
+      }
+    ]
+  },
+  "hybrid": {
+    "measured_at": "2026-12-22T23:35:58+00:00",
+    "search": {
+      "mode": "hybrid",
+      "rrf_k": 60,
+      "k_default": 10,
+      "weights": {
+        "text": 1.0,
+        "terms": 1.0,
+        "symbol": 3.0,
+        "path": 2.0
+      },
+      "test_factor": 0.5,
+      "dense_test_factor": 0.8,
+      "max_per_file": 2
+    },
+    "embed": {
+      "model_id": "Qwen/Qwen3-Embedding-0.6B",
+      "revision": "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+      "batch_size": 16,
+      "query_instruction": "Given a question or a bug report about a codebase, retrieve the source code that is needed to answer it or fix it"
+    },
+    "chunker_version": 1,
+    "summary": {
+      "beets": {
+        "recall@5": 0.8333333333333334,
+        "recall@10": 0.8333333333333334,
+        "mrr": 0.875,
+        "tasks": 8
+      },
+      "hono": {
+        "recall@5": 0.5625,
+        "recall@10": 0.7291666666666666,
+        "mrr": 0.6944444444444444,
+        "tasks": 8
+      },
+      "task": {
+        "recall@5": 0.3888888888888889,
+        "recall@10": 0.5925925925925926,
+        "mrr": 0.6558641975308642,
+        "tasks": 9
+      },
+      "all": {
+        "recall@5": 0.5866666666666667,
+        "recall@10": 0.7133333333333334,
+        "mrr": 0.7383333333333333,
+        "tasks": 25
+      }
+    },
+    "tasks": [
+      {
+        "task": "beets-qa-01",
+        "repo": "beets",
+        "key_files": [
+          "beets/dbcore/db.py",
+          "beets/dbcore/query.py",
+          "beets/library/models.py"
+        ],
+        "ranks": [
+          null,
+          null,
+          null
+        ]
+      },
+      {
+        "task": "beets-qa-02",
+        "repo": "beets",
+        "key_files": [
+          "beets/importer/stages.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-03",
+        "repo": "beets",
+        "key_files": [
+          "beets/importer/stages.py",
+          "beets/importer/tasks.py"
+        ],
+        "ranks": [
+          1,
+          2
+        ]
+      },
+      {
+        "task": "beets-qa-04",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/plexupdate.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-05",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/convert.py",
+          "beets/importer/tasks.py",
+          "beets/importer/session.py"
+        ],
+        "ranks": [
+          1,
+          4,
+          null
+        ]
+      },
+      {
+        "task": "beets-qa-06",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/badfiles.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-09",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/tidal/__init__.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "beets-qa-11",
+        "repo": "beets",
+        "key_files": [
+          "beetsplug/lyrics.py"
+        ],
+        "ranks": [
+          1
+        ]
+      },
+      {
+        "task": "hono-qa-01",
+        "repo": "hono",
+        "key_files": [
+          "src/router/smart-router/router.ts",
+          "src/hono.ts",
+          "src/router/reg-exp-router/router.ts"
+        ],
+        "ranks": [
+          null,
+          null,
+          9
+        ]
+      },
+      {
+        "task": "hono-qa-02",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/cache/index.ts",
+          "src/utils/body.ts",
+          "src/request.ts"
+        ],
+        "ranks": [
+          1,
+          4,
+          3
+        ]
+      },
+      {
+        "task": "hono-qa-04",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/etag/index.ts",
+          "src/context.ts"
+        ],
+        "ranks": [
+          1,
+          null
+        ]
+      },
+      {
+        "task": "hono-qa-05",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/method-not-allowed/index.ts",
+          "src/compose.ts"
+        ],
+        "ranks": [
+          1,
+          null
+        ]
+      },
+      {
+        "task": "hono-qa-07",
+        "repo": "hono",
+        "key_files": [
+          "src/adapter/aws-lambda/handler.ts",
+          "src/middleware/compress/index.ts"
+        ],
+        "ranks": [
+          1,
+          3
+        ]
+      },
+      {
+        "task": "hono-qa-10",
+        "repo": "hono",
+        "key_files": [
+          "src/client/client.ts",
+          "src/client/types.ts"
+        ],
+        "ranks": [
+          null,
+          3
+        ]
+      },
+      {
+        "task": "hono-qa-12",
+        "repo": "hono",
+        "key_files": [
+          "src/middleware/jwk/jwk.ts",
+          "src/utils/jwt/jwt.ts"
+        ],
+        "ranks": [
+          1,
+          2
+        ]
+      },
+      {
+        "task": "hono-qa-13",
+        "repo": "hono",
+        "key_files": [
+          "src/router.ts",
+          "src/hono-base.ts"
+        ],
+        "ranks": [
+          10,
+          9
+        ]
+      },
+      {
+        "task": "task-qa-01",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/sources_checksum.go",
+          "internal/fingerprint/sources_timestamp.go",
+          "task.go"
+        ],
+        "ranks": [
+          5,
+          2,
+          null
+        ]
+      },
+      {
+        "task": "task-qa-02",
+        "repo": "task",
+        "key_files": [
+          "errors/errors_task.go",
+          "cmd/task/task.go",
+          "errors/errors.go"
+        ],
+        "ranks": [
+          1,
+          6,
+          3
+        ]
+      },
+      {
+        "task": "task-qa-05",
+        "repo": "task",
+        "key_files": [
+          "internal/hash/hash.go",
+          "taskfile/ast/task.go",
+          "task.go"
+        ],
+        "ranks": [
+          null,
+          8,
+          null
+        ]
+      },
+      {
+        "task": "task-qa-06",
+        "repo": "task",
+        "key_files": [
+          "taskfile/reader.go",
+          "taskfile/node_http.go"
+        ],
+        "ranks": [
+          1,
+          9
+        ]
+      },
+      {
+        "task": "task-qa-08",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/glob.go",
+          "internal/fingerprint/sources_checksum.go",
+          "internal/fingerprint/sources_timestamp.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          9
+        ]
+      },
+      {
+        "task": "task-qa-09",
+        "repo": "task",
+        "key_files": [
+          "taskfile/ast/graph.go",
+          "taskfile/ast/tasks.go",
+          "taskfile/ast/include.go"
+        ],
+        "ranks": [
+          null,
+          3,
+          1
+        ]
+      },
+      {
+        "task": "task-qa-10",
+        "repo": "task",
+        "key_files": [
+          "internal/flags/flags.go",
+          "cmd/task/task.go",
+          "setup.go"
+        ],
+        "ranks": [
+          null,
+          null,
+          6
+        ]
+      },
+      {
+        "task": "task-qa-13",
+        "repo": "task",
+        "key_files": [
+          "internal/fingerprint/checker.go",
+          "internal/fingerprint/sources.go",
+          "internal/fingerprint/fingerprinter.go"
+        ],
+        "ranks": [
+          null,
+          5,
+          1
+        ]
+      },
+      {
+        "task": "task-qa-14",
+        "repo": "task",
+        "key_files": [
+          "internal/templater/secrets.go",
+          "variables.go",
+          "task.go"
+        ],
+        "ranks": [
+          1,
+          null,
+          null
         ]
       }
     ]

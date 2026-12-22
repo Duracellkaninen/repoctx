@@ -16,8 +16,9 @@ from typing import Any
 
 from repoctx.config import Config
 from repoctx.evals.tasks import ResolvedTask
-from repoctx.index import store
-from repoctx.search import bm25
+from repoctx.index import embed, store
+from repoctx.search import hybrid
+from repoctx.search.hits import Hit
 
 RESULTS_PATH = Path("eval/retrieval.json")
 CUTOFFS = (5, 10)
@@ -46,7 +47,7 @@ def query_for(prompt: str) -> str:
     return prompt.replace(INSTRUCTION, "").strip()
 
 
-def score_hits(rt: ResolvedTask, hits: list[bm25.Hit]) -> TaskScore:
+def score_hits(rt: ResolvedTask, hits: list[Hit]) -> TaskScore:
     files = [h.path for h in hits[:DEPTH]]
     keys = list(rt.task.key.files)
     ranks = [files.index(f) + 1 if f in files else None for f in keys]
@@ -55,15 +56,20 @@ def score_hits(rt: ResolvedTask, hits: list[bm25.Hit]) -> TaskScore:
 
 def run(cfg: Config, resolved: list[ResolvedTask]) -> list[TaskScore]:
     scores = []
+    encode_query = embed.QueryEncoder(cfg.embed)
     tasks = [rt for rt in resolved if rt.task.type == "qa" and rt.task.key.files]
     for repo, commit in dict.fromkeys((rt.repo.name, rt.checkout) for rt in tasks):
         group = [rt for rt in tasks if (rt.repo.name, rt.checkout) == (repo, commit)]
         path = store.index_path(group[0].repo, cfg.data_dir, commit)
         store.build_index(group[0].repo, path, commit=commit, full=False)
-        with store.open_index(path) as con:
+        with hybrid.open_search(cfg, group[0].repo, encode_query, commit) as search:
+            if search.without_vector:
+                raise store.IndexUnavailable(
+                    f"{repo}: {search.without_vector} chunks at the cutoff have no embedding; "
+                    f"run `repoctx embed {repo} --at {commit}` first"
+                )
             for rt in group:
-                hits = bm25.search(con, query_for(rt.task.prompt), DEPTH, cfg.search)
-                scores.append(score_hits(rt, hits))
+                scores.append(score_hits(rt, search.run(query_for(rt.task.prompt), DEPTH)))
     return scores
 
 
@@ -93,6 +99,7 @@ def save_results(cfg: Config, scores: list[TaskScore], path: Path = RESULTS_PATH
     results[cfg.search.mode] = {
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "search": cfg.search.model_dump(),
+        **({} if cfg.search.mode == "bm25" else {"embed": cfg.embed.model_dump(exclude={"where"})}),
         "chunker_version": store.CHUNKER_VERSION,
         "summary": by_repo(scores),
         "tasks": [asdict(s) for s in scores],

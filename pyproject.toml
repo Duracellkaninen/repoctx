@@ -13,10 +13,16 @@ dependencies = [
     "tree-sitter-go>=0.25",
     "tree-sitter-typescript>=0.23",
     "tree-sitter-javascript>=0.25",
+    "sqlite-vec>=0.1.9",
 ]
 
 [project.scripts]
 repoctx = "repoctx.cli:app"
+
+[project.optional-dependencies]
+embed = [
+    "sentence-transformers>=6.3",
+]
 
 [dependency-groups]
 dev = [

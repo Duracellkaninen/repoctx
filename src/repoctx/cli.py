@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import sys
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,8 +19,8 @@ from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
 from repoctx.evals import grading, judge, mining, preflight, retrieval, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
-from repoctx.index import store, walker
-from repoctx.search import bm25
+from repoctx.index import embed, encoder, store, walker
+from repoctx.search import hybrid
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 costs_app = typer.Typer(help="Cloud spend from ~/.repoctx/costs.jsonl.")
@@ -153,6 +154,142 @@ def update_cmd(
     _index_repo(ctx, repo, repos_file, at=None, full=False)
 
 
+@app.command("embed")
+def embed_cmd(
+    ctx: typer.Context,
+    repo: Annotated[str, typer.Argument(help="Repo name from repos.yaml. Index it first.")],
+    at: Annotated[str | None, typer.Option("--at", help="Embed the index of a commit.")] = None,
+    where: Annotated[
+        str | None, typer.Option(help="local or modal (default: embed.where in config.yaml).")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the amount of work and the cost.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Optional: embed a repo's chunks, for search by meaning (search.mode dense or hybrid).
+
+    Only chunks without an embedding are processed, so an interrupted run can be continued.
+    """
+    cfg = _cfg(ctx)
+    where = where or cfg.embed.where
+    if where not in ("local", "modal"):
+        raise typer.BadParameter("must be local or modal", param_hint="--where")
+    try:
+        r = load_repos(repos_file).get(repo)
+    except KeyError:
+        typer.echo(f"no repo named {repo!r} in repos.yaml", err=True)
+        raise typer.Exit(1) from None
+    model = embed.model_key(cfg.embed)
+    vectors = embed.vectors_path(r, cfg.data_dir)
+    saved = 0
+
+    def progress(n: int) -> None:
+        nonlocal saved
+        if n * 10 // len(texts) > saved * 10 // len(texts):
+            typer.echo(f"  {n}/{len(texts)}")
+        saved = n
+
+    try:
+        commit = walker.resolve_commit(r.path, at) if at else None
+        with (
+            store.open_index(store.index_path(r, cfg.data_dir, commit)) as con,
+            embed.with_vectors(con, vectors),
+        ):
+            todo = embed.missing(con, model)
+        texts = list(todo.values())
+        typer.echo(f"{r.name}: {len(texts)} chunks to embed ({sum(map(len, texts))} characters)")
+        if not texts:
+            return
+        if where == "local":
+            if not dry_run:
+                results = embed.encode_locally(cfg.embed, texts)
+                embed.save(vectors, model, list(todo), results, progress)
+        elif not _embed_on_modal(cfg, r, texts, list(todo), vectors, progress, dry_run, yes):
+            return
+    except KeyboardInterrupt:
+        typer.echo(f"Stopped. {saved} embeddings are saved; run it again to continue.", err=True)
+        raise typer.Exit(130) from None
+    except BudgetExceeded as e:
+        typer.echo(f"Refused: {e}", err=True)
+        raise typer.Exit(2) from None
+    except typer.Exit:
+        raise
+    except Exception as e:
+        # A private repo's error could quote its paths or code.
+        detail = type(e).__name__ if privacy.is_private(r) else f"{type(e).__name__}: {e}"
+        typer.echo(
+            f"{r.name}: embedding failed ({detail}). {saved} embeddings are saved; "
+            "run it again to continue.",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+    if not dry_run:
+        typer.echo(f"{r.name}: saved {saved} embeddings")
+
+
+def _embed_on_modal(
+    cfg: Config,
+    repo: RepoConfig,
+    texts: list[str],
+    hashes: list[str],
+    vectors: Path,
+    progress: Callable[[int], None],
+    dry_run: bool,
+    yes: bool,
+) -> bool:
+    from repoctx.index import modal_embed as me
+
+    max_seconds = me.TIMEOUT_S + me.STARTUP_TIMEOUT_S
+    expected = me.expected_seconds(texts)
+    est = estimate_job(
+        cfg,
+        job=f"embed:{privacy.repo_log_label(repo)}",
+        gpu=me.PRICED_AS,
+        expected_seconds=min(expected, max_seconds),
+        max_seconds=max_seconds,
+        cpu_cores=me.CPU_CORES,
+        memory_gib=me.MEMORY_MIB / 1024,
+    )
+    typer.echo(f"Estimate: {est.describe()}")
+    if expected > max_seconds:
+        typer.echo("This won't finish within the time limit; run it again to continue.")
+    ledger = CostLedger(cfg.costs_path)
+    model = embed.model_key(cfg.embed)
+
+    def job() -> int:
+        results = me.run_remote(cfg.embed.model_id, cfg.embed.revision, texts)
+        return embed.save(vectors, model, hashes, results, progress)
+
+    if dry_run:
+        run_guarded(cfg, est, job, dry_run=True, ledger=ledger)
+        typer.echo("Dry run: within budget, nothing started, nothing logged.")
+        return False
+    if privacy.is_private(repo):
+        typer.echo("This sends code from a PRIVATE repo to Modal. It isn't stored there.")
+    if not yes and not typer.confirm("Start the job?"):
+        raise typer.Exit(1)
+    run_guarded(cfg, est, job, ledger=ledger)
+    last = [j for j in ledger.jobs() if j.job == est.job][-1]  # others may run at the same time
+    typer.echo(f"Logged job {last.job_id}: {last.seconds}s, ~${last.counted_usd:.4f}")
+    return True
+
+
+ModeOpt = Annotated[
+    str | None,
+    typer.Option("--mode", help="bm25, dense or hybrid (default: search.mode in config.yaml)."),
+]
+
+
+def _with_mode(cfg: Config, mode: str | None) -> Config:
+    if mode is None:
+        return cfg
+    if mode not in ("bm25", "dense", "hybrid"):
+        raise typer.BadParameter("must be bm25, dense or hybrid", param_hint="--mode")
+    return cfg.model_copy(update={"search": cfg.search.model_copy(update={"mode": mode})})
+
+
 @app.command("search")
 def search_cmd(
     ctx: typer.Context,
@@ -163,13 +300,14 @@ def search_cmd(
     k: Annotated[int | None, typer.Option("-k", min=1, help="Number of results.")] = None,
     at: Annotated[str | None, typer.Option("--at", help="Search the index of a commit.")] = None,
     full: Annotated[bool, typer.Option("--full", help="Print the whole chunks.")] = False,
+    mode: ModeOpt = None,
     profile: Annotated[
         str, typer.Option(help="agents (shareable repos only) or local.")
     ] = "agents",
     repos_file: ReposOpt = None,
 ) -> None:
     """Search the indexed code. Private repos need --profile local and mcp.expose_private."""
-    cfg = _cfg(ctx)
+    cfg = _with_mode(_cfg(ctx), mode)
     k = k or cfg.search.k_default
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")
@@ -182,15 +320,28 @@ def search_cmd(
             raise ValueError("--at needs --repo")
         hits = []
         searched = 0
+        encode_query = embed.QueryEncoder(cfg.embed)
         for r in repos:
             commit = walker.resolve_commit(r.path, at) if at else None
             path = store.index_path(r, cfg.data_dir, commit)
             if not repo and not path.exists():
                 continue
-            with store.open_index(path) as con:
-                hits += [(r.name, h) for h in bm25.search(con, query, k, cfg.search)]
+            with hybrid.open_search(cfg, r, encode_query, commit) as s:
+                hits += [(r.name, h) for h in s.run(query, k)]
+                if s.without_vector:
+                    typer.echo(
+                        f"{r.name}: {s.without_vector} chunks have no embedding yet; "
+                        "run `repoctx embed`",
+                        err=True,
+                    )
             searched += 1
-    except (privacy.PrivacyError, ValueError, walker.WalkError, store.IndexUnavailable) as e:
+    except (
+        privacy.PrivacyError,
+        ValueError,
+        walker.WalkError,
+        store.IndexUnavailable,
+        encoder.EmbeddingsNotInstalled,
+    ) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
     if not searched:
@@ -703,11 +854,16 @@ def eval_retrieval(
     tasks_dir: TasksDirOpt = Path("eval/tasks"),
     out: Annotated[Path, typer.Option(help="Where the results go.")] = retrieval.RESULTS_PATH,
     save: Annotated[bool, typer.Option(help="Write the results for the report.")] = True,
+    mode: ModeOpt = None,
     repos_file: ReposOpt = None,
 ) -> None:
     """Measure whether repoctx search finds each question's key files. No model is used."""
-    cfg = _cfg(ctx)
-    scores = retrieval.run(cfg, _resolved_tasks(tasks_dir, repos_file))
+    cfg = _with_mode(_cfg(ctx), mode)
+    try:
+        scores = retrieval.run(cfg, _resolved_tasks(tasks_dir, repos_file))
+    except (store.IndexUnavailable, encoder.EmbeddingsNotInstalled) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
     if not scores:
         typer.echo("No questions with key files.")
         return

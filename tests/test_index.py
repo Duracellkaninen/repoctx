@@ -12,7 +12,8 @@ from repoctx.config import RepoConfig, SearchConfig
 from repoctx.index import store, symbols, walker
 from repoctx.index.chunker import MAX_LINES, WINDOW_LINES, parse_file
 from repoctx.index.terms import split_identifier, terms_for
-from repoctx.search import bm25
+from repoctx.search import bm25, hybrid
+from repoctx.search.hits import Hit
 from tests.gitrepo import Repo
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_repo"
@@ -45,9 +46,9 @@ def build(repo: RepoConfig, tmp_path: Path, *, full=False, commit=None) -> store
     return store.build_index(repo, path, commit=commit, full=full)
 
 
-def find(repo: RepoConfig, tmp_path: Path, query: str, k=5, commit=None, **cfg) -> list[bm25.Hit]:
+def find(repo: RepoConfig, tmp_path: Path, query: str, k=5, commit=None, **cfg) -> list[Hit]:
     with store.open_index(store.index_path(repo, tmp_path / "data", commit)) as con:
-        return bm25.search(con, query, k, SearchConfig(**cfg))
+        return hybrid.search(con, query, k, SearchConfig(**cfg))
 
 
 # ---------------------------------------------------------------- terms
