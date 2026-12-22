@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from repoctx.cli import app
 from repoctx.config import EvalConfig, load_repos
-from repoctx.evals import grading, judge, report, runner
+from repoctx.evals import grading, judge, report, retrieval, runner
 from repoctx.evals.tasks import Task, TaskFileError, load_tasks, resolve_task, validate_all
 from repoctx.privacy import AGENTS, PrivacyError, RepoRegistry
 
@@ -84,7 +84,7 @@ def proj(tmp_path):
             "id": "calc-qa-01",
             "type": "qa",
             "repo": "calc",
-            "prompt": "QUESTION: where is addition implemented?",
+            "prompt": "QUESTION: where do we add two numbers?",
             "key": {
                 "files": ["calc.py"],
                 "symbols": ["add"],
@@ -328,6 +328,24 @@ def test_eval_run_keeps_the_record_when_cleanup_fails(proj, monkeypatch):
     [rec] = runner.load_records()
     assert rec["status"] == "ok" and "Access is denied" in rec["cleanup_error"]
     real(proj.tmp / "work" / "runs")
+
+
+def test_retrieval_measures_search_at_the_cutoff(proj):
+    out = cli.invoke(app, ["eval", "retrieval"])
+    assert out.exit_code == 0, out.output
+    assert "calc-qa-01: calc.py #1" in out.output
+    saved = json.loads(Path("eval/retrieval.json").read_text(encoding="utf-8"))["bm25"]
+    assert saved["summary"]["all"] == {"recall@5": 1.0, "recall@10": 1.0, "mrr": 1.0, "tasks": 1}
+    assert cli.invoke(app, ["eval", "report"]).exit_code == 0
+    text = Path("eval/REPORT.md").read_text(encoding="utf-8")
+    assert "| bm25 | calc | 1 | 100% | 100% | 1.00 |" in text
+
+
+def test_retrieval_scores():
+    s = retrieval.TaskScore("t", "r", ["a.py", "b.py", "c.py"], [4, 7, None])
+    assert (s.recall(5), s.recall(10), s.reciprocal_rank) == (1 / 3, 2 / 3, 1 / 4)
+    assert retrieval.TaskScore("t", "r", ["a.py"], [None]).reciprocal_rank == 0
+    assert retrieval.query_for("Why?\n\nAnswer from the code in this repository.\n") == "Why?"
 
 
 @pytest.fixture

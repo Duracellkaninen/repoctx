@@ -15,9 +15,11 @@ import typer
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig, load_config, load_repos
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
-from repoctx.evals import grading, judge, mining, preflight, runner
+from repoctx.evals import grading, judge, mining, preflight, retrieval, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
+from repoctx.index import store, walker
+from repoctx.search import bm25
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 costs_app = typer.Typer(help="Cloud spend from ~/.repoctx/costs.jsonl.")
@@ -93,6 +95,118 @@ def costs_record_actual(
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
     typer.echo(f"Recorded ${usd:.4f} for {job_id}")
+
+
+# ---------------------------------------------------------------- index and search
+
+ReposOpt = Annotated[
+    Path | None, typer.Option("--repos", help="Path to repos.yaml (default: ./repos.yaml).")
+]
+
+
+def _index_repo(
+    ctx: typer.Context, name: str, repos_file: Path | None, *, at: str | None, full: bool
+) -> None:
+    """Index one repo. Private repos are allowed, because only counts are ever printed."""
+    try:
+        repo = load_repos(repos_file).get(name)
+    except KeyError:
+        typer.echo(f"no repo named {name!r} in repos.yaml", err=True)
+        raise typer.Exit(1) from None
+    try:
+        commit = walker.resolve_commit(repo.path, at) if at else None
+        path = store.index_path(repo, _cfg(ctx).data_dir, commit)
+        s = store.build_index(repo, path, commit=commit, full=full)
+    except Exception as e:
+        # A private repo's error could quote its paths or code.
+        detail = type(e).__name__ if privacy.is_private(repo) else f"{type(e).__name__}: {e}"
+        typer.echo(f"{repo.name}: indexing failed ({detail})", err=True)
+        raise typer.Exit(1) from None
+    where = f"commit {s.commit[:10]}" if at else "working tree"
+    skipped = ", ".join(f"{n} {reason}" for reason, n in s.skipped.most_common()) or "none"
+    typer.echo(
+        f"{repo.name} ({where}): {s.files} files, {s.chunks} chunks in {s.seconds:.1f}s "
+        f"({s.mode}: {s.parsed} files read, {s.removed} removed). Skipped: {skipped}"
+    )
+
+
+@app.command("index")
+def index_cmd(
+    ctx: typer.Context,
+    repo: Annotated[str, typer.Argument(help="Repo name from repos.yaml.")],
+    at: Annotated[
+        str | None, typer.Option("--at", help="Index this commit instead of the working tree.")
+    ] = None,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Build a repo's search index from scratch. Prints counts only."""
+    _index_repo(ctx, repo, repos_file, at=at, full=True)
+
+
+@app.command("update")
+def update_cmd(
+    ctx: typer.Context,
+    repo: Annotated[str, typer.Argument(help="Repo name from repos.yaml.")],
+    repos_file: ReposOpt = None,
+) -> None:
+    """Refresh a repo's index: only new and changed files are read again."""
+    _index_repo(ctx, repo, repos_file, at=None, full=False)
+
+
+@app.command("search")
+def search_cmd(
+    ctx: typer.Context,
+    query: Annotated[str, typer.Argument(help="A question, words or a name.")],
+    repo: Annotated[
+        str | None, typer.Option("--repo", "-r", help="Repo name (default: all indexed ones).")
+    ] = None,
+    k: Annotated[int | None, typer.Option("-k", min=1, help="Number of results.")] = None,
+    at: Annotated[str | None, typer.Option("--at", help="Search the index of a commit.")] = None,
+    full: Annotated[bool, typer.Option("--full", help="Print the whole chunks.")] = False,
+    profile: Annotated[
+        str, typer.Option(help="agents (shareable repos only) or local.")
+    ] = "agents",
+    repos_file: ReposOpt = None,
+) -> None:
+    """Search the indexed code. Private repos need --profile local and mcp.expose_private."""
+    cfg = _cfg(ctx)
+    k = k or cfg.search.k_default
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="replace")
+    try:
+        registry = privacy.RepoRegistry(
+            load_repos(repos_file).repos, privacy.Profile.from_name(profile, cfg)
+        )
+        repos = [registry.get(repo)] if repo else registry.visible()
+        if at and not repo:
+            raise ValueError("--at needs --repo")
+        hits = []
+        searched = 0
+        for r in repos:
+            commit = walker.resolve_commit(r.path, at) if at else None
+            path = store.index_path(r, cfg.data_dir, commit)
+            if not repo and not path.exists():
+                continue
+            with store.open_index(path) as con:
+                hits += [(r.name, h) for h in bm25.search(con, query, k, cfg.search)]
+            searched += 1
+    except (privacy.PrivacyError, ValueError, walker.WalkError, store.IndexUnavailable) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    if not searched:
+        typer.echo("No repo is indexed yet; run `repoctx index <repo>` first.", err=True)
+        raise typer.Exit(1)
+    hits.sort(key=lambda x: -x[1].score)
+    if not hits:
+        typer.echo("No results.")
+    for n, (name, h) in enumerate(hits[:k], 1):
+        prefix = "" if repo else f"{name}:"
+        typer.echo(
+            f"{n:>2}. {prefix}{h.path}:{h.start_line}-{h.end_line}  "
+            f"{h.symbol or '-'} ({h.kind})  {h.score:.1f}"
+        )
+        if full:
+            typer.echo("\n".join(f"    {line}" for line in h.text.split("\n")) + "\n")
 
 
 # ---------------------------------------------------------------- smoke test
@@ -174,10 +288,6 @@ def check_config(
 
 eval_app = typer.Typer(no_args_is_help=True, help="Eval harness (shareable repos only).")
 app.add_typer(eval_app, name="eval")
-
-ReposOpt = Annotated[
-    Path | None, typer.Option("--repos", help="Path to repos.yaml (default: ./repos.yaml).")
-]
 
 
 def _eval_repos(repos_file: Path | None, names: list[str] | None) -> list[RepoConfig]:
@@ -587,6 +697,37 @@ def eval_grade(
     typer.echo(f"Graded {graded}; {len(todo) - graded} left.")
 
 
+@eval_app.command("retrieval")
+def eval_retrieval(
+    ctx: typer.Context,
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    out: Annotated[Path, typer.Option(help="Where the results go.")] = retrieval.RESULTS_PATH,
+    save: Annotated[bool, typer.Option(help="Write the results for the report.")] = True,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Measure whether repoctx search finds each question's key files. No model is used."""
+    cfg = _cfg(ctx)
+    scores = retrieval.run(cfg, _resolved_tasks(tasks_dir, repos_file))
+    if not scores:
+        typer.echo("No questions with key files.")
+        return
+    for s in scores:
+        ranks = ", ".join(
+            f"{f} {'#' + str(r) if r else 'not found'}"
+            for f, r in zip(s.key_files, s.ranks, strict=True)
+        )
+        typer.echo(f"  {s.task}: {ranks}")
+    typer.echo(f"{'':<10}{'tasks':>6}{'recall@5':>10}{'recall@10':>11}{'mrr@10':>8}")
+    for name, m in retrieval.by_repo(scores).items():
+        typer.echo(
+            f"{name:<10}{m['tasks']:>6}{m['recall@5']:>10.0%}{m['recall@10']:>11.0%}"
+            f"{m['mrr']:>8.2f}"
+        )
+    if save:
+        retrieval.save_results(cfg, scores, out)
+        typer.echo(f"Wrote {out}")
+
+
 @eval_app.command("report")
 def eval_report(
     runs_dir: RunsDirOpt = runner.RUNS_DIR,
@@ -594,12 +735,19 @@ def eval_report(
     checks_file: Annotated[
         Path, typer.Option("--checks", help="Spot-check grades.")
     ] = grading.CHECKS_PATH,
+    retrieval_file: Annotated[
+        Path, typer.Option("--retrieval", help="Results of `eval retrieval`.")
+    ] = retrieval.RESULTS_PATH,
     out: Annotated[Path, typer.Option(help="Report path.")] = report_mod.REPORT_PATH,
 ) -> None:
     """Write eval/REPORT.md from the run records and grades."""
     records = runner.load_records(runs_dir)
     path = report_mod.write_report(
-        records, grading.load_grades(grades_file), out, grading.load_grades(checks_file)
+        records,
+        grading.load_grades(grades_file),
+        out,
+        grading.load_grades(checks_file),
+        retrieval.load_results(retrieval_file),
     )
     typer.echo(f"Wrote {path} ({len(records)} runs)")
 
@@ -607,9 +755,6 @@ def eval_report(
 # ---------------------------------------------------------------- later phases
 
 _LATER = {
-    "index": 2,
-    "update": 2,
-    "search": 2,
     "wiki": 4,
     "serve": 5,
 }

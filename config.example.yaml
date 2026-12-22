@@ -40,6 +40,13 @@ search:
   mode: bm25                        # bm25 | dense | hybrid
   rrf_k: 60
   k_default: 10
+  weights:                          # BM25 weights: code, words inside identifiers, names, path
+    text: 1.0
+    terms: 1.0
+    symbol: 3.0
+    path: 2.0
+  test_factor: 0.5                  # scores of test files are multiplied by this
+  max_per_file: 2                   # results from the same file
 
 mcp:
   expose_private: false             # must be true AND --profile local for private repos to be served

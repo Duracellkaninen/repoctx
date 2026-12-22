@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-22 22:40 UTC by `repoctx eval report`. Numbers are exactly as measured.
+Generated 2026-12-22 22:57 UTC by `repoctx eval report`. Numbers are exactly as measured.
 
 - Runs: 47 · conditions: A · repeats: 1
 - Claude Code: 2.1.353 (Claude Code) · models: claude-sonnet-5 · effort: medium
@@ -26,7 +26,14 @@ Bug-fix and convention: pass rate. QA: mean blind grade (graded answers only).
 
 ## Retrieval (repoctx search only)
 
-Not measured yet (Phase 2).
+The question is the search query; no agent or model is involved. Recall@k is the share of a question's key files that the first k results point to, averaged over the questions. MRR is the average of 1 / the rank of the first result in a key file (top 10 only).
+
+| Search | Repo | Questions | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|---|---|
+| bm25 | beets | 8 | 79% | 83% | 0.76 |
+| bm25 | hono | 8 | 69% | 73% | 0.72 |
+| bm25 | task | 9 | 39% | 70% | 0.57 |
+| bm25 | all | 25 | 61% | 75% | 0.68 |
 
 ## Caveats
 
@@ -59,4 +66,11 @@ Not measured yet (Phase 2).
 - All 25 questions got the line "Answer from the code in this repository." and were run again, because 4 answers had been given without opening a file.
 - `beets-conv-7116` now accepts a second project helper that does the same job. Its saved result was rescored from fail to pass.
 - The grading by a separate Claude was added after the runs. It was tried on 5 discarded answers first, and it gave the one that was known to be wrong a 0. The keys of the 5 answers that lost points were checked against the code of the tested versions, and they hold.
+
+### Search (BM25)
+
+- The first 5 results include at least one key file for 21 of the 25 questions, and the first 10 for 24. Recall is lower because most questions have two or three key files, and all of them count.
+- The settings were not tuned on these 25 questions. They were checked on 14 reserve questions and 103 bug fixes that are not in the eval (with the commit message as the query). There, recall@5 was 82% and 86%, so those were easier than the eval questions.
+- On that data, the column weights hardly mattered. Ranking test files lower did: without it, recall@5 fell from 82% to 63% on the reserve questions and from 86% to 78% on the bug fixes.
+- An agent can search several times with its own words, so these numbers don't predict how well it does with repoctx.
 <!-- NOTES:END -->

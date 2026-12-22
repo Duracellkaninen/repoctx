@@ -121,11 +121,32 @@ def grading_line(
     return line + "."
 
 
+def retrieval_lines(results: dict[str, Any]) -> list[str]:
+    if not results:
+        return ["Not measured yet (`repoctx eval retrieval`)."]
+    lines = [
+        "The question is the search query; no agent or model is involved. Recall@k is the share of "
+        "a question's key files that the first k results point to, averaged over the questions. "
+        "MRR is the average of 1 / the rank of the first result in a key file (top 10 only).",
+        "",
+        "| Search | Repo | Questions | Recall@5 | Recall@10 | MRR |",
+        "|---|---|---|---|---|---|",
+    ]
+    for mode, res in sorted(results.items()):
+        for repo, m in res["summary"].items():
+            lines.append(
+                f"| {mode} | {repo} | {m['tasks']} | {m['recall@5']:.0%} | {m['recall@10']:.0%} "
+                f"| {m['mrr']:.2f} |"
+            )
+    return lines
+
+
 def render(
     records: list[dict[str, Any]],
     grades: dict[str, dict[str, Any]],
     notes: str,
     checks: dict[str, dict[str, Any]] | None = None,
+    retrieval: dict[str, Any] | None = None,
 ) -> str:
     by_cond, by_repo = summarize(records, grades)
     conds = sorted(by_cond)
@@ -191,7 +212,7 @@ def render(
     lines += [
         "## Retrieval (repoctx search only)",
         "",
-        "Not measured yet (Phase 2).",
+        *retrieval_lines(retrieval or {}),
         "",
         "## Caveats",
         "",
@@ -229,8 +250,9 @@ def write_report(
     grades: dict[str, dict[str, Any]],
     path: Path = REPORT_PATH,
     checks: dict[str, dict[str, Any]] | None = None,
+    retrieval: dict[str, Any] | None = None,
 ) -> Path:
-    text = render(records, grades, existing_notes(path), checks)
+    text = render(records, grades, existing_notes(path), checks, retrieval)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path

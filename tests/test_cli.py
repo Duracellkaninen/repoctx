@@ -95,6 +95,6 @@ def test_check_config_counts_private_without_naming(tmp_path):
 
 
 def test_later_phase_commands_say_so():
-    result = runner.invoke(app, ["index", "somerepo", "--at", "abc"])
+    result = runner.invoke(app, ["serve", "--profile", "agents"])
     assert result.exit_code == 2
-    assert "Phase 2" in result.output
+    assert "Phase 5" in result.output

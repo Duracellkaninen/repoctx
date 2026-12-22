@@ -23,6 +23,8 @@ from typing import Any, Literal
 
 import yaml
 
+from repoctx.index.walker import TEST_DIRS, TEST_FILE_RES
+
 DEFAULT_MAX_SOURCE_FILES = 5
 DEFAULT_MAX_SOURCE_LINES = 150
 
@@ -54,22 +56,6 @@ _TRAILER_RE = re.compile(
 )
 _EMAIL_RE = re.compile(r"[\w.%+-]+@[\w-]+(\.[\w-]+)+")
 
-_TEST_FILE_RES = (
-    re.compile(r"_test\.go$"),
-    re.compile(r"(^|/)test_[^/]*\.py$"),
-    re.compile(r"_test\.py$"),
-    re.compile(r"(^|/)conftest\.py$"),
-    re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$"),
-)
-_TEST_DIRS = {
-    "test",
-    "tests",
-    "testdata",
-    "__tests__",
-    "__snapshots__",
-    "fixtures",
-    "runtime-tests",
-}
 _IGNORED_TOP_DIRS = {"docs", "doc", ".github", ".changeset", "website"}
 _DOC_EXTS = {".md", ".rst", ".txt", ".adoc"}
 _LOCK_FILES = {
@@ -97,12 +83,12 @@ def classify_path(path: str) -> FileKind:
     if len(p.parts) > 1 and p.parts[0] in _IGNORED_TOP_DIRS:
         return "ignored"
     # Before the file name rules: tests need their data files, whatever those are called.
-    if any(part in _TEST_DIRS for part in p.parts[:-1]):
+    if any(part in TEST_DIRS for part in p.parts[:-1]):
         return "test"
     if name in _LOCK_FILES or _CHANGELOG_RE.match(name) or p.suffix.lower() in _DOC_EXTS:
         return "ignored"
     posix = p.as_posix()
-    if any(r.search(posix) for r in _TEST_FILE_RES):
+    if any(r.search(posix) for r in TEST_FILE_RES):
         return "test"
     return "source"
 

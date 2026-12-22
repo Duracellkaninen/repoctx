@@ -77,10 +77,23 @@ class EmbedConfig(_Strict):
     batch_size: int = 16
 
 
+class SearchWeights(_Strict):
+    text: Annotated[float, Field(ge=0)] = 1.0
+    terms: Annotated[float, Field(ge=0)] = 1.0
+    symbol: Annotated[float, Field(ge=0)] = 3.0
+    path: Annotated[float, Field(ge=0)] = 2.0
+
+
 class SearchConfig(_Strict):
     mode: Literal["bm25", "dense", "hybrid"] = "bm25"
     rrf_k: int = 60
-    k_default: int = 10
+    k_default: Annotated[int, Field(gt=0)] = 10
+    # BM25 column weights: the code itself, the words inside its identifiers, the names it
+    # defines, and its path.
+    weights: SearchWeights = SearchWeights()
+    # Scores of test files are multiplied by this: they repeat the names of what they test.
+    test_factor: Annotated[float, Field(gt=0, le=1)] = 0.5
+    max_per_file: Annotated[int, Field(gt=0)] = 2  # so one file can't fill the results
 
 
 class McpConfig(_Strict):
