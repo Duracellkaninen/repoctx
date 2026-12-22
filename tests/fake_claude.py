@@ -4,6 +4,9 @@
 - prompt contains QUESTION: answers mentioning calc.py and `add`
 - prompt contains FEATURE: adds a function that uses helpers.clamp
 - mode "sleep": hangs (to test the timeout)
+- mode "limit": the plan's usage limit is reached
+- mode "crash": exits without a result
+- mode "max_turns": the agent runs out of turns
 Writes its argv and cwd to FAKE_CLAUDE_LOG if set.
 """
 
@@ -18,12 +21,44 @@ if "--version" in argv:
     print("9.9.9 (Fake Code)")
     sys.exit(0)
 
+if "--json-schema" in argv:  # the judge: scores come from FAKE_JUDGE, one per call
+    asked = sys.stdin.read()
+    log_file = pathlib.Path(os.environ["FAKE_JUDGE_LOG"])
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"argv": argv, "prompt": asked}) + "\n")
+    calls = len(log_file.read_text(encoding="utf-8").splitlines())
+    scores = os.environ["FAKE_JUDGE"].split(",")
+    text = scores[(calls - 1) % len(scores)]
+    if text == "limit":
+        print(json.dumps({"is_error": True, "result": "You've hit your session limit"}))
+        sys.exit(1)
+    verdict = {
+        "facts": [{"why": "w", "met": float(text) == 1}],
+        "important_error": "",
+        "reference_doubt": False,
+        "score": float(text),
+    }
+    print(json.dumps({"is_error": False, "structured_output": verdict, "total_cost_usd": 0.01}))
+    sys.exit(0)
+
 prompt = argv[argv.index("-p") + 1]
 mode = os.environ.get("FAKE_CLAUDE_MODE", "auto")
 if log := os.environ.get("FAKE_CLAUDE_LOG"):
     pathlib.Path(log).write_text(json.dumps({"argv": argv, "cwd": os.getcwd()}), encoding="utf-8")
 if mode == "sleep":
     time.sleep(60)
+
+if mode == "crash":
+    sys.exit(1)
+if mode == "limit":
+    info = {"status": "rejected", "resetsAt": 1893456000}
+    print(json.dumps({"type": "rate_limit_event", "rate_limit_info": info}))
+    text = "You've hit your session limit"
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": text}))
+    sys.exit(1)
+if mode == "max_turns":
+    print(json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True}))
+    sys.exit(1)
 
 answer = "Nothing to do."
 calc = pathlib.Path("calc.py")
@@ -53,7 +88,7 @@ print(
             "total_cost_usd": 0.25,
             "usage": {"input_tokens": 1, "output_tokens": 1},
             "modelUsage": {
-                "claude-opus-5-5": {
+                "claude-sonnet-5": {
                     "inputTokens": 100,
                     "outputTokens": 50,
                     "cacheReadInputTokens": 1000,

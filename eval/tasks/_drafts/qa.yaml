@@ -1,0 +1,383 @@
+# Reserve understanding questions that weren't picked.
+tasks:
+  - id: task-qa-04
+    type: qa
+    repo: task
+    prompt: |
+      With `--concurrency 1`, a task that has `deps` still finishes, although the parent task
+      is already running and seems to hold the only slot. Why is there no deadlock, and in
+      which other situations does Task do the same thing?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - task.go
+        - concurrency.go
+      symbols:
+        - acquireConcurrencyLimit
+        - releaseConcurrencyLimit
+        - runDeps
+        - startExecution
+      answer: |
+        The parent gives its slot back while it waits for its dependencies and takes one again
+        afterwards. The same happens when a command calls another task, and when a task waits
+        for an execution of the same task that is already running (`run: once` or
+        `run: when_changed`).
+      must_mention:
+        - The parent releases its slot while waiting for deps and takes it back afterwards
+        - Also done when a command calls another task
+        - Also done when waiting for the same task that is already running (run once / when_changed)
+    notes: 'why, hard; older code. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-07
+    type: qa
+    repo: task
+    prompt: |
+      Several projects share one absolute temp folder, for example `TASK_TEMP_DIR=~/.task`.
+      Which stored data is kept apart per project and which is shared? What happens for two
+      projects whose folders have the same name?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - setup.go
+        - taskfile/node_cache.go
+        - executor.go
+      symbols:
+        - TempDirPath
+        - projectName
+        - remoteCacheDir
+        - Fingerprint
+      answer: |
+        Fingerprints (checksums and timestamps) go into a subfolder named after the project
+        folder, while cached remote Taskfiles are shared by all projects. Only the last part of
+        the project path is used, so two projects with the same folder name share a fingerprint
+        folder and can affect each other's up-to-date checks.
+      must_mention:
+        - Fingerprints are kept in a subfolder per project, named after the project folder
+        - The cache of remote Taskfiles is shared
+        - Projects with the same folder name end up in the same fingerprint folder
+    notes: 'settings, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-11
+    type: qa
+    repo: task
+    prompt: |
+      With `--interactive`, a required variable is missing, and its list of allowed values
+      comes from a variable computed by a shell command. How does the prompt differ between a
+      task named on the command line and a task called from another task's `cmds`? What
+      happens to a value that isn't in the list?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - requires.go
+        - variables.go
+        - task.go
+      symbols:
+        - promptDepsVars
+        - promptTaskVars
+        - resolveEnumRefForPrompt
+        - areTaskRequiredVarsAllowedValuesSet
+      answer: |
+        Tasks from the command line (and their deps) are prompted up front, before shell
+        variables are evaluated, so the list isn't known and the user gets a free text field. A
+        task called from `cmds` is prompted after its shell variables are evaluated, so the user
+        gets a list to choose from. A wrong value typed as free text is rejected later, by the
+        allowed-values check before the task runs.
+      must_mention:
+        - 'Command-line task: prompted before shell variables are evaluated, so free text'
+        - 'Task called from cmds: prompted after they are evaluated, so a selection list'
+        - An invalid typed value gives an error later, before the task runs
+    notes: 'flow, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-12
+    type: qa
+    repo: task
+    prompt: |
+      Two tasks with a different `dir` each define a variable with exactly the same shell
+      command, for example `sh: pwd`. Both run in one `task` invocation. What value does the
+      second one get, and where does it come from?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - compiler.go
+      symbols:
+        - dynamicCache
+        - ResetCache
+      answer: |
+        It gets the first task's result. The results of shell variables are kept in a cache in
+        the compiler that uses only the command text as its key, not the directory, so the
+        command isn't run again in the second directory.
+      must_mention:
+        - The second task gets the value computed for the first
+        - Results are cached by command text only; the directory is not part of the key
+    notes: 'where, medium; older code. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-07
+    type: qa
+    repo: beets
+    prompt: |
+      When lyrics are fetched during an import, the lyrics plugin itself only saves them to
+      the database. How do they end up in the music file's tags, and what happens to them when
+      the user imports an album "as-is"?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/lyrics.py
+        - beets/importer/tasks.py
+        - beets/importer/session.py
+      symbols:
+        - imported
+        - add_item_lyrics
+        - manipulate_files
+        - try_write
+      answer: |
+        The plugin runs before the importer's last stage. That last stage copies or moves the
+        file and then writes all of the song's tags, including the lyrics, if writing is turned
+        on. It only writes when a match was applied (or the album is being retagged), so for an
+        "as-is" import the lyrics stay in the database only.
+      must_mention:
+        - The importer's last stage writes the tags, after the plugin has run
+        - Only if import.write is on
+        - With as-is, tags are not written, so the lyrics are only in the database
+    notes: 'flow, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-08
+    type: qa
+    repo: beets
+    prompt: |
+      The lyrics plugin asks LRCLIB for a song. The search returns an entry with the right
+      length, but it has no lyrics text and isn't marked as instrumental. What does the plugin
+      do next, and how would this differ if the entry were marked as instrumental?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/lyrics.py
+      symbols:
+        - has_text
+        - is_valid
+        - pick_best_match
+        - fetch_candidates
+        - get_lyrics
+      answer: |
+        The entry is not accepted. The plugin looks at the other search results, then at
+        LRCLIB's exact lookup, and if nothing usable is found it goes on to the next lyrics
+        source. An entry marked as instrumental is accepted as a valid answer, so the search
+        stops there.
+      must_mention:
+        - The empty entry is rejected
+        - Other LRCLIB results, then the exact lookup, then the next source are tried
+        - An instrumental entry counts as a valid result
+    notes: 'flow, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-10
+    type: qa
+    repo: beets
+    prompt: |
+      `beet lastimport` brings in play counts from Last.fm. In which order does beets try to
+      find the matching song in your library, and what happens if several songs match?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/_utils/playcount.py
+        - beetsplug/lastimport.py
+      symbols:
+        - get_items
+        - process_track
+        - MatchQuery
+        - SubstringQuery
+      answer: |
+        First it looks for the same MusicBrainz track ID. If none is found, it looks for the
+        exact title together with the exact artist or album, and last for titles and artists or
+        albums that merely contain the text. It stops at the first step that finds something,
+        and every song found there gets the play count, replacing the old value.
+      must_mention:
+        - First the MusicBrainz ID, then exact title with artist or album, then partial text matches
+        - It stops at the first step that gives results
+        - All songs found get the play count, which replaces the old one
+    notes: 'where, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-12
+    type: qa
+    repo: beets
+    prompt: |
+      Both `incremental: yes` and `resume: yes` are set, and a large import is interrupted.
+      When you start the same import again, does beets resume it, and how does it know which
+      folders to leave out?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beets/importer/session.py
+        - beets/importer/tasks.py
+      symbols:
+        - set_config
+        - want_resume
+        - already_imported
+        - save_history
+      answer: |
+        There is no resume: turning on `incremental` switches `resume` off, so no progress is
+        saved. Instead, every finished folder is recorded in the incremental history, and
+        folders in that history are left out on the next run. Folders the user skipped are
+        recorded too, unless `incremental_skip_later` is on.
+      must_mention:
+        - incremental turns resume off, so no resume takes place
+        - Finished folders are recorded in a history, and that history is used to leave them out
+    notes: 'settings, hard; code changed since June 2026. Answer check: ran the settings part; the history
+      part is read in the code.'
+  - id: beets-qa-13
+    type: qa
+    repo: beets
+    prompt: |
+      A plugin can make the "Rescan directory" choice for an import itself, without the user
+      picking it from the prompt. For which kinds of import will beets refuse to rescan, and
+      what happens to those songs instead?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beets/importer/stages.py
+        - beets/ui/commands/import_/session.py
+      symbols:
+        - user_query
+        - is_grouped
+        - toppath
+      answer: |
+        Beets refuses when there is no folder to scan again: for single songs, for albums
+        without a source folder (such as re-importing from the library by query, or an album
+        merged with its duplicates), and for albums made by grouping songs by their tags. It
+        logs a warning and skips the album or song, so it isn't imported.
+      must_mention:
+        - Refused for single songs (singletons)
+        - Refused for albums without a source folder (query re-import or merge) and for albums grouped
+          by tags
+        - A warning is logged and the import is skipped
+    notes: 'extending, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-03
+    type: qa
+    repo: hono
+    prompt: |
+      A middleware calls `await c.req.json()` and catches the error if the body isn't valid
+      JSON. Can the route handler after it still read the body with `c.req.text()`? And if the
+      JSON is valid and the middleware changes the object it got, does the handler's own
+      `c.req.json()` return the changed object?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/request.ts
+      symbols:
+        - bodyCache
+      answer: |
+        Yes, the handler can still read the text. No, it doesn't get the changed object.
+        `json()` reads the body as text, keeps that text on the request, and parses it again on
+        every call, so the text stays available and each call returns a new object.
+      must_mention:
+        - Yes, text() still works after a failed json()
+        - No, each json() call returns a freshly parsed object
+        - What is kept is the body's text, not the parsed object
+    notes: 'flow, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-06
+    type: qa
+    repo: hono
+    prompt: |
+      A Hono app on AWS Lambda (using `handle`) sets two cookies in one response. How are they
+      passed on behind an API Gateway HTTP API (payload v2), behind an API Gateway REST API
+      (v1), and behind a load balancer (ALB) without multi-value headers? Is any cookie lost?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/adapter/aws-lambda/handler.ts
+      symbols:
+        - setCookiesToResult
+        - EventV2Processor
+        - EventV1Processor
+        - ALBProcessor
+      answer: |
+        With v2, both cookies go into a separate `cookies` list in the result. With v1, both go
+        into `multiValueHeaders` under `set-cookie`. With an ALB without multi-value headers,
+        only one `set-cookie` header can be given, so only the first cookie is sent and the
+        second is lost.
+      must_mention:
+        - 'v2: both, in the result''s cookies list'
+        - 'v1: both, in multiValueHeaders'
+        - 'ALB without multi-value headers: only the first cookie, the second is lost'
+    notes: 'flow, hard; older code. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-08
+    type: qa
+    repo: hono
+    prompt: |
+      On Lambda@Edge, a Hono route handler calls `c.env.callback(null, request)` to pass the
+      request on to the origin, and then also returns `c.text('hello')`. Which of the two does
+      CloudFront get? What if the handler had passed an error to the callback?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/adapter/lambda-edge/handler.ts
+      symbols:
+        - callbackResult
+        - callbackError
+        - createResult
+      answer: |
+        CloudFront gets the request given to the callback; the text response is ignored. Hono
+        remembers what the first callback call passed and returns that, and it uses the
+        handler's response only if the callback gave no result. If an error was passed, the
+        Lambda handler throws that error.
+      must_mention:
+        - The value passed to the callback wins over the returned response
+        - An error passed to the callback is thrown by the Lambda handler
+    notes: 'flow, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-09
+    type: qa
+    repo: hono
+    prompt: |
+      `accepts()` is called for the `Accept` header with supported types `application/json`
+      and `text/html`, and default `text/html`. What does it return for `Accept: */*`, and
+      what for `Accept: */*, application/json;q=0.1`? Explain why.
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/helper/accepts/accepts.ts
+      symbols:
+        - defaultMatch
+        - matchType
+        - getSpecificity
+      answer: |
+        For `*/*` it returns the default, `text/html`. For the second header it returns
+        `application/json`, although that has a very low preference. `*/*` never matches a
+        supported type by itself; it is passed over, so the next entry in the header is tried,
+        and the default is used only if no entry matches.
+      must_mention:
+        - 'First header: text/html (the default)'
+        - 'Second header: application/json'
+        - '*/* never matches anything and is passed over; the default is used only if nothing else matches'
+    notes: 'errors, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-11
+    type: qa
+    repo: hono
+    prompt: |
+      An app uses `app.use(cors())`, and a route handler throws an error. The app's `onError`
+      function returns a brand-new `Response` without any CORS headers. Does the browser still
+      get `Access-Control-Allow-Origin`, and which steps make that so?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/middleware/cors/index.ts
+        - src/compose.ts
+        - src/context.ts
+      symbols:
+        - compose
+        - allowOrigin
+        - createResponseInstance
+      answer: |
+        Yes. The CORS middleware sets the header on `c.res` before it calls the next handler.
+        The thrown error is caught while the middleware chain is running, and the response from
+        `onError` is assigned to `c.res`. Assigning a response there copies over the headers
+        that were already set, so the CORS header ends up on the error response.
+      must_mention:
+        - Yes, the header is present
+        - cors() sets it on c.res before calling next()
+        - The error response is assigned to c.res, which copies the headers already set
+    notes: 'why, very hard; older code. Answer check: ran it on the code at the cutoff.'

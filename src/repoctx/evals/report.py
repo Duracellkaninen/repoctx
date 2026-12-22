@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from repoctx.evals.grading import grade_for
+from repoctx.evals.grading import HUMAN, agreement, grade_for, qa_records, run_key
 
 REPORT_PATH = Path("eval/REPORT.md")
 NOTES_START = "<!-- NOTES:START (kept when the report is regenerated) -->"
@@ -93,11 +93,45 @@ def summarize(
     return dict(by_cond), dict(by_repo)
 
 
-def render(records: list[dict[str, Any]], grades: dict[str, dict[str, Any]], notes: str) -> str:
+def grading_line(
+    records: list[dict[str, Any]],
+    grades: dict[str, dict[str, Any]],
+    checks: dict[str, dict[str, Any]],
+) -> str | None:
+    """Who graded the QA answers, and how often a person agreed with the judge."""
+    by = Counter(
+        grades[run_key(r)].get("grader", HUMAN)
+        for r in qa_records(records)
+        if grade_for(r, grades) is not None
+    )
+    if not by:
+        return None
+    line = "- QA answers graded by: " + ", ".join(
+        f"{'a person' if g == HUMAN else g} {n}" for g, n in sorted(by.items())
+    )
+    if pairs := agreement(records, grades, checks):
+        same = sum(judge == person for _, judge, person in pairs)
+        diff = statistics.mean(judge - person for _, judge, person in pairs)
+        line += (
+            f". A person checked {len(pairs)} of the judge's grades without seeing them and gave "
+            f"the same score on {same} (the judge scored {diff:+.2f} on average)"
+        )
+    elif set(by) != {HUMAN}:
+        line += ". No person has checked the judge's grades"
+    return line + "."
+
+
+def render(
+    records: list[dict[str, Any]],
+    grades: dict[str, dict[str, Any]],
+    notes: str,
+    checks: dict[str, dict[str, Any]] | None = None,
+) -> str:
     by_cond, by_repo = summarize(records, grades)
     conds = sorted(by_cond)
     versions = sorted({r.get("claude_version", "?") for r in records})
     models = sorted({m for r in records for m in (r.get("claude") or {}).get("models", [])})
+    efforts = sorted({(r.get("settings") or {}).get("effort") or "default" for r in records})
     repeats = sorted({r.get("repeat") for r in records})
     lines = [
         "# Eval report",
@@ -112,7 +146,9 @@ def render(records: list[dict[str, Any]], grades: dict[str, dict[str, Any]], not
         lines += [
             f"- Runs: {len(records)} · conditions: {', '.join(conds)} · repeats: "
             f"{', '.join(map(str, repeats))}",
-            f"- Claude Code: {', '.join(versions)} · models: {', '.join(models) or '?'}",
+            f"- Claude Code: {', '.join(versions)} · models: {', '.join(models) or '?'} · effort: "
+            f"{', '.join(efforts)}",
+            *filter(None, [grading_line(records, grades, checks or {})]),
             "",
             "## Results by condition",
             "",
@@ -163,6 +199,8 @@ def render(records: list[dict[str, Any]], grades: dict[str, dict[str, Any]], not
         "versions of them in training. Cutoffs and bug fixes are after its June 2026 training "
         "cutoff, but answers about older code may come partly from memory. Every condition shares "
         "this advantage.",
+        "- Claude models wrote the QA questions and keys, and graded the answers where noted "
+        "above, so QA scores may be generous. Every condition gets the same questions and grader.",
         "- With 25 QA items, differences under about 10 points are noise.",
         "- Claude cost is the API-equivalent figure Claude Code reports. Runs use the Claude plan, "
         "not the cloud budget.",
@@ -187,9 +225,12 @@ def existing_notes(path: Path) -> str:
 
 
 def write_report(
-    records: list[dict[str, Any]], grades: dict[str, dict[str, Any]], path: Path = REPORT_PATH
+    records: list[dict[str, Any]],
+    grades: dict[str, dict[str, Any]],
+    path: Path = REPORT_PATH,
+    checks: dict[str, dict[str, Any]] | None = None,
 ) -> Path:
-    text = render(records, grades, existing_notes(path))
+    text = render(records, grades, existing_notes(path), checks)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path

@@ -1,0 +1,228 @@
+# Understanding questions, answered on the code at the cutoff. The agent sees only `prompt`.
+# Drafted by a model from that code, checked in a separate session that also ran it, picked by a person.
+tasks:
+  - id: beets-qa-01
+    type: qa
+    repo: beets
+    prompt: |
+      `mood` is a custom field you added yourself. `beet list -l 5 mood:happy`, with the
+      default sort order, shows only one song although dozens match. Why?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beets/dbcore/db.py
+        - beets/dbcore/query.py
+        - beets/library/models.py
+      symbols:
+        - sql_limit
+        - flex_limit
+        - clause
+        - field_query
+      answer: |
+        A filter on a custom field can't be done in the SQL query, so it is applied afterwards
+        in Python. The limit, however, is put into the SQL whenever the sort uses only ordinary
+        database fields. So the database returns the first 5 songs of the whole library, and
+        only those 5 are then checked for the mood.
+      must_mention:
+        - Filters on custom (flexible) fields are applied in Python, after the SQL query
+        - The limit is applied in the SQL query, because only the sort is considered when placing it
+        - So only the first 5 songs of the library are checked against the filter
+    notes: 'errors, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-02
+    type: qa
+    repo: beets
+    prompt: |
+      During an import, an album's two discs lie in separate folders next to each other, with
+      no album folder around them and with other albums beside them. The user picks "Rescan
+      directory". Which folder is read again, and how does beets avoid pulling in the other
+      albums?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beets/importer/stages.py
+      symbols:
+        - rescan_tasks
+        - filter_to_scope
+        - scan_root
+        - is_subdir_of_any_in_list
+      answer: |
+        The discs' shared parent folder is scanned, because one disc folder doesn't contain the
+        other. The groups found are then filtered: only those whose folder is one of the
+        original disc folders, or lies inside or above one of them, are kept. Unrelated
+        neighbours are dropped.
+      must_mention:
+        - The shared parent folder of the discs is scanned
+        - The results are filtered to folders that are, contain or lie within the original disc folders
+        - Other albums in the parent folder are dropped by that filter
+    notes: 'flow, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-03
+    type: qa
+    repo: beets
+    prompt: |
+      With `duplicate_action: upgrade`, beets applies the new tags to the incoming songs
+      before it compares them with the copies in the library, and applies them again later.
+      Why is the early step needed, and what happens if none of the incoming songs is better?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beets/importer/stages.py
+        - beets/importer/tasks.py
+      symbols:
+        - _resolve_duplicates
+        - resolve_upgrade
+        - _item_dup_key
+        - apply_metadata
+      answer: |
+        Incoming songs are paired with library songs by comparing tag fields (the item
+        `duplicate_keys`). The library holds the corrected tags, so incoming files that still
+        have their old tags might not match and would be seen as new songs. Applying the tags
+        twice does no harm. If no song is an improvement, the whole import of that album is
+        skipped.
+      must_mention:
+        - Songs are paired by comparing tag fields (duplicate_keys), and the library holds the final tags
+        - Without the early step, incoming songs could fail to match their old copies
+        - If no song is better, the album is skipped
+    notes: 'why, hard; code changed since June 2026. Answer check: ran the comparison step; the order
+      of the steps is read in the code.'
+  - id: beets-qa-04
+    type: qa
+    repo: beets
+    prompt: |
+      During `beet plexupdate --auth`, the network drops. What happens if this is at the very
+      start, while beets asks plex.tv for a sign-in code, and what if it is later, while beets
+      waits for you to approve the sign-in in the browser?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/plexupdate.py
+      symbols:
+        - ui_authenticate_flow
+        - create_pin
+        - wait_for_login
+      answer: |
+        At the start, the command ends with an error saying the Plex login flow failed, after
+        beets' web session has retried the request a few times by itself. While waiting, network
+        errors are ignored and beets keeps trying every 5 seconds; if the approval hasn't been
+        seen after 5 minutes, it stops with a timeout error that asks you to run the command
+        again.
+      must_mention:
+        - 'Failure when requesting the code: the command ends with an error (naming the automatic retries
+          is a bonus, not required)'
+        - 'Failure while waiting: ignored, and retried every 5 seconds'
+        - It gives up with a timeout error after 5 minutes
+    notes: 'errors, medium; code changed since June 2026. Answer check: ran the failure at the start (it
+      gave up after about 45 seconds); the waiting part is read in the code.'
+  - id: beets-qa-05
+    type: qa
+    repo: beets
+    prompt: |
+      With the convert plugin's `auto: yes`, a song is converted while it is being imported.
+      Where is the converted file between the conversion and its final place in the library,
+      how does it get there, and who removes what is left over?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/convert.py
+        - beets/importer/tasks.py
+        - beets/importer/session.py
+      symbols:
+        - convert_on_import
+        - _temp_files
+        - _cleanup
+        - old_paths
+      answer: |
+        The converted file is written to a temporary file (in the plugin's `tmpdir`, or the
+        system's temp folder), and the song's entry is pointed at it. The importer's normal last
+        step then copies or moves that file into the library. Afterwards the plugin is told that
+        the files are in place and deletes the temporary file if it still exists.
+      must_mention:
+        - It is written to a temporary file, and the song's path is changed to point at it
+        - The importer's normal file step copies or moves it into the library
+        - The convert plugin deletes the temporary file afterwards, on an import event
+    notes: 'flow, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-06
+    type: qa
+    repo: beets
+    prompt: |
+      The badfiles plugin has `check_on_import: yes`, `import_action_on_error: abort` and
+      `import_action_on_warning: continue`. For one MP3, the mp3val checker finishes normally
+      and reports only warnings. Does the import continue or abort, and why?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/badfiles.py
+      symbols:
+        - check_mp3val
+        - check_item
+        - on_import_task_before_choice
+        - handle_import_action
+      answer: |
+        It aborts. The plugin decides between error and warning by searching the printed report
+        for those words. The summary line for a file with only warnings reads "checker found N
+        errors or warnings", so it contains both words, and the error setting is checked first.
+      must_mention:
+        - The import aborts
+        - Severity is decided by searching the report text for the words 'error' and 'warning'
+        - The summary line contains both words, and errors take precedence
+    notes: 'errors, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-09
+    type: qa
+    repo: beets
+    prompt: |
+      Your library has two copies of a song that both have the same Tidal track ID. You run
+      `beet tidalsync` to refresh popularity. Are both copies updated? Does running it again,
+      or using `--force`, change that?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/tidal/__init__.py
+      symbols:
+        - _sync_popularity
+        - model_by_id
+        - sync_item_popularity
+      answer: |
+        Only one copy is updated per run. The songs are collected in a dictionary keyed by Tidal
+        ID, so the later copy replaces the earlier one. A second normal run updates the other
+        copy, because the first one is skipped once it has a popularity value. With `--force`
+        nothing is skipped, so it is always the same (last) copy that gets updated.
+      must_mention:
+        - Only one of the two is updated, because songs are collected by Tidal ID and one overwrites the
+          other
+        - A second normal run picks up the other copy
+        - With --force the same copy is updated every time
+    notes: 'errors, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: beets-qa-11
+    type: qa
+    repo: beets
+    prompt: |
+      You want to add support for another lyrics website to the lyrics plugin. What do you
+      have to write and register, how does the source get the name used in the `sources`
+      setting, and is it on by default?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - beetsplug/lyrics.py
+      symbols:
+        - Backend
+        - BACKEND_BY_NAME
+        - BackendClass
+        - fetch
+      answer: |
+        Write a class based on the plugin's backend class with a fetch method that returns the
+        lyrics or nothing, and add it to the list of backends. Its name in the settings is the
+        class name in lower case. It is on by default, because the default `sources` is every
+        registered backend except Musixmatch and Tekstowo.
+      must_mention:
+        - A Backend subclass with a fetch method, added to the list of backends (BACKEND_BY_NAME)
+        - The setting name is the class name in lower case
+        - It is on by default unless it is explicitly excluded
+    notes: 'extending, hard; code changed since June 2026. Answer check: ran the default list of sources;
+      the rest is read in the code.'

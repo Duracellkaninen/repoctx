@@ -3,22 +3,6 @@
 # text in `prompt`, then move the entry into a file under eval/tasks/.
 # `notes` and `key.files` are for you only; the agent sees nothing but `prompt`.
 tasks:
-- id: beets-bf-7009
-  type: bugfix
-  repo: beets
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - beets/library/models.py
-  setup:
-    apply_tests_from: 38669c880417b7733116245ee1c355e5c2c66038
-  check:
-    cmd: uv run pytest -p no:cov -q test/test_library.py
-    timeout_s: 900
-  notes: 'fix(library): don''t let an empty leading path field escape the base directory (#7009) | fix
-    38669c8804 (2026-09-13)'
 - id: beets-bf-6992
   type: bugfix
   repo: beets
@@ -35,37 +19,6 @@ tasks:
     timeout_s: 900
   notes: 'importadded: preserve_write_mtimes targets the written file, not the source (#6992) | fix 8ff715baf0
     (2026-09-21)'
-- id: beets-bf-6844
-  type: bugfix
-  repo: beets
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - beets/util/layout.py
-  setup:
-    apply_tests_from: 6ce30baa45fce46afedbbdcafed989862adf758a
-  check:
-    cmd: uv run pytest -p no:cov -q test/util/test_layout.py
-    timeout_s: 900
-  notes: 'fix(util): split_into_lines merges a word split across 2+ colored spans (#6844) | fix 6ce30baa45
-    (2026-09-29)'
-- id: beets-bf-7076
-  type: bugfix
-  repo: beets
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - beets/ui/commands/update.py
-  setup:
-    apply_tests_from: 4442a420b4f80d10a35ac642a72d3fb61c699a95
-  check:
-    cmd: uv run pytest -p no:cov -q test/ui/commands/test_update.py
-    timeout_s: 900
-  notes: 'update: continue when an item or album can''t be moved (#2419) (#7076) | fix 4442a420b4 (2026-10-21)'
 - id: beets-bf-7052
   type: bugfix
   repo: beets
@@ -96,38 +49,6 @@ tasks:
     cmd: uv run pytest -p no:cov -q test/plugins/test_web.py
     timeout_s: 900
   notes: Fix FileNotFoundError in web plugin with relative paths (#7116) | fix 8ddf5830ba (2026-11-08)
-- id: beets-bf-6846
-  type: bugfix
-  repo: beets
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - beets/util/functemplate.py
-  setup:
-    apply_tests_from: c67944a3215a7bd6f533b62bc7d8da438fa710bb
-  check:
-    cmd: uv run pytest -p no:cov -q test/util/test_functemplate.py
-    timeout_s: 900
-  notes: 'fix(functemplate): empty ${} inside a call argument truncates the argument list (#6846) | fix
-    c67944a321 (2026-11-14)'
-- id: beets-bf-7156
-  type: bugfix
-  repo: beets
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - beets/importer/tasks.py
-  setup:
-    apply_tests_from: 9501e0857f9513f855fa46f5c580017b7f04d632
-  check:
-    cmd: uv run pytest -p no:cov -q --deselect test/test_importer.py::TestImportFormat test/test_importer.py
-    timeout_s: 900
-  notes: 'importer: use library field names for duplicate detection of applied matches (#7156) | fix 9501e0857f
-    (2026-11-15)'
 - id: beets-bf-7095
   type: bugfix
   repo: beets
@@ -193,15 +114,37 @@ tasks:
   type: bugfix
   repo: beets
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    Queries from the `playlist` plugin have stopped returning anything. The same playlists and config worked before I upgraded beets.
+
+    ```yaml
+    directory: /home/user/Music
+    plugins: playlist
+    playlist:
+      playlist_dir: /home/user/Music/Playlists
+      relative_to: /home/user/Music/Playlists
+    ```
+
+    `favourites.m3u` contains:
+
+    ```
+    ../Drake/Take Care/16 HYFR.mp3
+    ../Billy Joel/Greatest Hits/10 Only the Good Die Young.flac
+    ```
+
+    Both files are in my library, and `beet ls` finds them by artist or by path. But this prints nothing:
+
+    ```sh
+    beet ls playlist:favourites
+    ```
+
+    I expected both tracks. It makes no difference if I write absolute paths in the playlist, or set `relative_to: library` and write the paths relative to the music folder. None of my playlists give any results.
   key:
     files:
     - beetsplug/playlist.py
   setup:
     apply_tests_from: 053d78fce2ffc03ac855f924be97356d778d7bb3
   check:
-    cmd: uv run pytest -p no:cov -q test/plugins/test_playlist.py
+    cmd: uv run pytest -p no:cov -q test/plugins/test_playlist.py -k "not test_ignores_blank_lines_and_comments_in_playlist"
     timeout_s: 900
   notes: Fix 6784 - playlist plugin support for current beets libraries (relative paths) (#6821) | fix
     053d78fce2 (2026-11-27)
@@ -209,8 +152,18 @@ tasks:
   type: bugfix
   repo: beets
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    Searching with the `bareasc` plugin crashes if a track in the library has a field with no value at all (`NULL`) in the database. I have an old library, and some of its rows are like that.
+
+    To reproduce it, with `plugins: bareasc` in the config:
+
+    ```sh
+    sqlite3 library.db "UPDATE items SET albumartist = NULL WHERE id = 1"
+    beet ls '#zzz'
+    ```
+
+    I expected no output, because nothing in my library matches `zzz`. Instead beets stops with a traceback. The same search without the `#` works fine.
+
+    A field without a value should simply not match. The track should still be found when one of its other fields matches the search, and all other `#` searches should give the same results as they do now.
   key:
     files:
     - beets/dbcore/db.py
@@ -224,8 +177,20 @@ tasks:
   type: bugfix
   repo: beets
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    beets deleted one of my music files during an import.
+
+    The file was called `Our Space.mp3`, but it turns out that it is really a WAV file with MP3 audio inside. I use the default import settings, so I did not change `remux_mp3_in_wav`. With `-vv`, beets says:
+
+    ```
+    Remuxed MPEGLAYER3 WAV to MP3: D:\Music\The Cardigans\Our Space.mp3
+    No files imported from D:\Music\The Cardigans
+    ```
+
+    After that the file was gone. It was not in the original folder and not in my library either.
+
+    I expected the file to be converted to a real MP3 (one that no longer starts with a WAV header), to still be in the original folder under the same name, and to be imported like any other track.
+
+    The same should work for files with an upper-case extension. In that case the converted file should get the normal lower-case extension, so `Our Space.MP3` becomes `Our Space.mp3`.
   key:
     files:
     - beets/util/extension.py

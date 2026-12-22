@@ -100,10 +100,15 @@ _EVAL_ALLOWED_TOOLS = [
     "Bash(go run:*)",
     "Bash(gofmt:*)",
     "Bash(uv run:*)",
+    "Bash(python -m pytest:*)",
     "Bash(pnpm test:*)",
     "Bash(pnpm exec:*)",
     "Bash(pnpm run:*)",
     "Bash(npx vitest:*)",
+    "Bash(npx vp test:*)",
+    "Bash(npx tsc:*)",
+    "Bash(npx eslint:*)",
+    "Bash(npx prettier:*)",
     "Bash(bun run:*)",
     "Bash(bunx vitest:*)",
     "Bash(git diff:*)",
@@ -135,11 +140,18 @@ _EVAL_DISALLOWED_TOOLS = [
 ]
 
 
+_EFFORT_ENV = {"CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"}
+
+
 class EvalConfig(_Strict):
     """Headless Claude Code settings shared by every condition, so comparisons are fair."""
 
     claude_cmd: list[str] = Field(default_factory=lambda: ["claude"])
-    model: str | None = "claude-opus-5-5"  # pinned so later conditions use the same model
+    model: str | None = "claude-sonnet-5"  # pinned so later conditions use the same model
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "medium"  # pinned too
+    # Grades the QA answers (`repoctx eval judge`). Pinned: every condition needs the same grader.
+    judge_model: str = "claude-opus-5-6"
+    judge_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     max_turns: int = Field(default=50, gt=0)
     timeout_s: int = Field(default=1800, gt=0)
     permission_mode: str = "acceptEdits"
@@ -162,8 +174,16 @@ class EvalConfig(_Strict):
         return [Path(os.path.expandvars(str(p))).expanduser() for p in v]
 
     def env(self) -> dict[str, str]:
-        """Environment for eval subprocesses: os.environ with path_prepend in front of PATH."""
-        env = dict(os.environ)
+        """Environment for eval subprocesses: path_prepend goes in front of PATH, and effort
+        variables inherited from a parent Claude session are dropped (`effort` decides). Auto
+        memory is off, so a retried run can't start with notes from its earlier attempt."""
+        env = {k: v for k, v in os.environ.items() if k.upper() not in _EFFORT_ENV}
+        env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        # Copy packages into each checkout instead of hard-linking them to a shared cache. With
+        # links, an agent could change another run's packages, and Windows refuses to delete a
+        # checkout while another run has the same native library loaded.
+        env["UV_LINK_MODE"] = "copy"
+        env["PNPM_CONFIG_PACKAGE_IMPORT_METHOD"] = "copy"
         if self.path_prepend:
             dirs = [str(p) for p in self.path_prepend]
             env["PATH"] = os.pathsep.join([*dirs, env.get("PATH", "")])

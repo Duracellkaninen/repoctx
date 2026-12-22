@@ -37,6 +37,7 @@ from repoctx.evals.tasks import ResolvedTask
 MCP_DIR = Path("eval/mcp")
 RUNS_DIR = Path("eval/runs")
 OUTPUT_TAIL_CHARS = 4000
+INTERRUPTED = "interrupted"  # not a real attempt: never saved, so the run is retried
 SNAPSHOT_BRANCH = "main"
 _SNAPSHOT_MARKER = "repoctx-snapshot"
 
@@ -68,10 +69,18 @@ def record_path(runs_dir: Path, cond: str, task_id: str, repeat: int) -> Path:
 # ---------------------------------------------------------------- filesystem / git helpers
 
 
-def _rmtree(path: Path) -> None:
+def _rmtree(path: Path, wait_s: float = 10) -> None:
+    deadline = time.monotonic() + wait_s
+
     def onexc(func: Any, p: str, _exc: BaseException) -> None:
         os.chmod(p, stat.S_IWRITE)  # git object files are read-only on Windows
-        func(p)
+        while True:
+            try:
+                return func(p)
+            except PermissionError:  # a process that is just ending may still hold the file
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.25)
 
     if path.exists():
         shutil.rmtree(path, onexc=onexc)
@@ -221,6 +230,8 @@ def claude_argv(ec: EvalConfig, prompt: str, mcp_config: Path) -> list[str]:
     ]
     if ec.model:
         argv += ["--model", ec.model]
+    if ec.effort:
+        argv += ["--effort", ec.effort]
     if ec.setting_sources:
         argv += ["--setting-sources", ec.setting_sources]
     if ec.allowed_tools:
@@ -291,6 +302,60 @@ def parse_transcript(path: Path) -> tuple[int, dict[str, Any] | None, int]:
     return events, result, tool_calls
 
 
+def interruption(path: Path, result: dict[str, Any] | None, timed_out: bool) -> str | None:
+    """Why the agent never got a fair attempt (usage limit, sign-in, API or network error, crash),
+    or None. Hitting the turn limit or the timeout is the agent's own result, not an interruption.
+    """
+    if timed_out or (result is not None and not result.get("is_error")):
+        return None
+    if result is not None and result.get("subtype") == "error_max_turns":
+        return None
+    reason = "Claude Code ended without a result"
+    if result is not None:
+        reason = str(result.get("result") or result.get("errors") or result.get("subtype"))[:300]
+        if result.get("api_error_status"):
+            reason += f" (API status {result['api_error_status']})"
+    for info in rate_limits(path):
+        if info.get("status") == "rejected" and info.get("resetsAt"):
+            resets = datetime.fromtimestamp(info["resetsAt"]).astimezone()
+            return f"{reason} [limit resets {resets:%Y-%m-%d %H:%M}]"
+    return reason
+
+
+def rate_limits(path: Path) -> list[dict[str, Any]]:
+    """The `rate_limit_event` infos in a transcript, latest first."""
+    infos = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if '"rate_limit_event"' in line:
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("type") == "rate_limit_event":
+                infos.append(obj.get("rate_limit_info") or {})
+    return infos[::-1]
+
+
+def is_done(path: Path) -> bool:
+    """Whether a run has a record of a real attempt. Broken setups and runner errors are retried."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return record.get("status") not in ("error", "setup_failed", INTERRUPTED)
+
+
+def other_settings(path: Path, ec: EvalConfig) -> str | None:
+    """The model and effort of a saved run, if they differ from the current ones."""
+    try:
+        s = json.loads(path.read_text(encoding="utf-8")).get("settings") or {}
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (s.get("model"), s.get("effort")) == (ec.model, ec.effort):
+        return None
+    return f"{s.get('model')} at {s.get('effort')} effort"
+
+
 def token_summary(result: dict[str, Any] | None) -> dict[str, int]:
     keys = ("input", "output", "cache_read", "cache_creation")
     totals = dict.fromkeys(keys, 0)
@@ -325,13 +390,53 @@ def setup_checkout(ec: EvalConfig, repo: RepoConfig, run_dir: Path) -> dict[str,
 # ---------------------------------------------------------------- scoring
 
 
+def _git_bash() -> Path | None:
+    """Git for Windows' bash (a plain `which bash` can find WSL's)."""
+    git = shutil.which("git")
+    for parent in Path(git).parents if git else ():
+        if (bash := parent / "bin" / "bash.exe").exists():
+            return bash
+    return None
+
+
+def agent_env(ec: EvalConfig, run_dir: Path) -> dict[str, str]:
+    """The agent's environment: `ec.env()`, set up so the project's own test tools work."""
+    env = ec.env()
+    venv = run_dir / ".venv"
+    scripts = venv / ("Scripts" if os.name == "nt" else "bin")
+    if scripts.is_dir():  # as if activated: `python -m pytest` finds the project's packages
+        env["VIRTUAL_ENV"] = str(venv)
+        env["PATH"] = os.pathsep.join([str(scripts), env.get("PATH", "")])
+    # npx may only run what the project installed: no downloads, also not from earlier ones.
+    env["NPM_CONFIG_YES"] = "false"
+    env["NPM_CONFIG_CACHE"] = str(work_dir(ec) / "npm-cache")
+    if os.name == "nt" and (bash := _git_bash()):
+        env["NPM_CONFIG_SCRIPT_SHELL"] = str(bash)  # with cmd.exe, npx can't start pnpm's binaries
+    return env
+
+
 def _norm_path(p: str) -> str:
     return p.replace("\\", "/").removeprefix("./").lower()
 
 
-def qa_scores(rt: ResolvedTask, answer: str) -> dict[str, Any]:
+def _names_file(answer: str, path: str) -> bool:
+    """Whether a normalized answer names this repo-relative path as a whole path.
+
+    A file in the repo root must not be preceded by a directory: `cmd/task/task.go` and
+    `errors_task.go` are not `task.go`.
+    """
+    p = _norm_path(path)
+    before = r"(?<![\w.-])" if "/" in p else r"(?<![\w./-])(?:\./)?"
+    return re.search(rf"{before}{re.escape(p)}(?!\w)", answer) is not None
+
+
+def qa_scores(rt: ResolvedTask, answer: str, run_dir: Path) -> dict[str, Any]:
     norm = answer.replace("\\", "/").lower()
-    files = [f for f in rt.task.key.files if _norm_path(f) in norm]
+    # Absolute paths into the checkout count as repo-relative ones, also as Git Bash writes them.
+    root = run_dir.as_posix().lower().rstrip("/") + "/"
+    for prefix in (root, re.sub(r"^([a-z]):/", r"/\1/", root)):
+        norm = norm.replace(prefix, "")
+    files = [f for f in rt.task.key.files if _names_file(norm, f)]
     symbols = [s for s in rt.task.key.symbols if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", answer)]
     return {"file_hit": bool(files), "files_mentioned": files, "symbols_mentioned": symbols}
 
@@ -392,6 +497,7 @@ def run_task(
         "claude_version": version or claude_version(ec),
         "settings": {
             "model": ec.model,
+            "effort": ec.effort,
             "max_turns": ec.max_turns,
             "timeout_s": ec.timeout_s,
             "argv": ["<prompt>" if a == task.prompt else a for a in argv],
@@ -415,7 +521,9 @@ def run_task(
         base_tree = _tree_of_worktree(run_dir)
 
         env = ec.env()
-        rc, timed_out, stderr, seconds = run_claude(argv, run_dir, ec.timeout_s, transcript, env)
+        rc, timed_out, stderr, seconds = run_claude(
+            argv, run_dir, ec.timeout_s, transcript, agent_env(ec, run_dir)
+        )
         events, result, tool_calls = parse_transcript(transcript)
         record["wall_seconds"] = round(seconds, 2)
         answer = (result or {}).get("result") or ""
@@ -436,6 +544,10 @@ def run_task(
             "permission_denials": len((result or {}).get("permission_denials") or []),
             "tokens": token_summary(result),
         }
+        if reason := interruption(transcript, result, timed_out):
+            record["status"] = INTERRUPTED
+            record["error"] = reason
+            return record
         if timed_out:
             record["status"] = "timeout"
         elif result is None or result.get("is_error"):
@@ -455,7 +567,7 @@ def run_task(
             record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s, env)
             record["passed"] = record["check"]["passed"]
         elif task.type == "qa":
-            record["qa"] = qa_scores(rt, answer)
+            record["qa"] = qa_scores(rt, answer, run_dir)
         else:
             if rt.fix:
                 record["hidden_tests"] = apply_hidden_tests(rt, run_dir)
@@ -470,7 +582,10 @@ def run_task(
         record["error"] = f"{type(e).__name__}: {e}"
     finally:
         if not keep:
-            _rmtree(run_dir)
+            try:
+                _rmtree(run_dir)
+            except OSError as e:  # never lose a finished run over a leftover folder
+                record["cleanup_error"] = f"{type(e).__name__}: {e}"
     return _save(record, out_dir / f"{stem}.json")
 
 

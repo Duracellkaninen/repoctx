@@ -6,20 +6,24 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 |---|---|
 | `candidates/<repo>.yaml` | Bug-fix commits after each repo's cutoff C (`repoctx eval mine`) |
 | `candidates/<repo>.features.yaml` | Small feature commits after C, sources for convention tasks (`repoctx eval mine --kind feature`) |
-| `tasks/*.yaml` | The 50 curated tasks (you write these). `tasks/_templates/` has one template per type |
-| `tasks/_drafts/` | Shortlisted drafts with checks filled in and the prompt left as a TODO. Folders starting with `_` are skipped |
+| `tasks/*.yaml` | The 47 curated tasks. `tasks/_templates/` has one template per type |
+| `tasks/_drafts/` | Reserve tasks that weren't picked; some prompts are still TODO. Folders starting with `_` are skipped |
 | `preflight/<task>.json` | Pre-flight results (gitignored) |
 | `mcp/<cond>.json` | MCP config per condition (A = none; B, C, D come in Phase 5) |
 | `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
-| `grades.jsonl` | Your blind QA grades |
+| `grades.jsonl` | Blind QA grades, with who gave each one |
+| `judgements.jsonl` | The Claude grader's verdicts and reasons |
+| `spot_checks.jsonl` | Your own grades of answers that the Claude grader also graded |
 | `REPORT.md` | Results (`repoctx eval report`) |
 
 ## Workflow
 1. `repoctx eval mine`: regenerate the candidate lists.
 2. Write tasks in `eval/tasks/`, then check them with `repoctx eval validate`.
 3. `repoctx eval preflight`: for each bug-fix or convention task with a fix commit, run its check without an agent, twice. With only the fix's tests applied it must **fail**; on the fix commit it must **pass**. This costs local CPU only, so run it before spending Claude usage. Results are cached until the task or the repo's setup changes.
-4. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice).
-5. `repoctx eval grade`: blind-grade the QA answers.
+4. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice). It stops when Claude Code can't make a real attempt (usage limit, sign-in, network) and doesn't save that run; run the same command again to continue. To save time, `--type qa` can run next to `--type bugfix` and `--type convention` in a second terminal. Use the same split for every condition, since it affects the measured times.
+5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
+   - `repoctx eval grade` lets you grade whatever it left open.
+   - `repoctx eval grade --check 5` lets you grade 5 random answers yourself without seeing its grades. The report shows how often you agreed. Keep `judge_model` and `judge_effort` the same for every condition.
 6. `repoctx eval report`: write `REPORT.md`.
 
 ## Toolchains
@@ -35,10 +39,12 @@ setup_cmd:
 
 On Windows, `npx` can't start binaries that pnpm installed (it looks for them outside `node_modules`). In pnpm checkouts, write checks with `pnpm exec <tool>`; `npx` works for npm and bun installs.
 
+The agent gets a few extra settings so that the usual test commands work: the checkout's `.venv` is active, `npx` runs through Git Bash (which avoids the pnpm problem), and `npx` can't download tools that the project didn't install.
+
 ## Task targets
 - **15 bug fixes:** about 5 per repo. Write each prompt like a user's issue, with no hints about the fix.
-- **25 understanding questions:** with answer keys (files and/or symbols, plus a 1–3 sentence answer).
-- **10 convention tasks:** a small change that should use a named internal helper, plus a test command.
+- **25 understanding questions:** with answer keys (files and/or symbols, a short answer, and in `key.must_mention` the facts a full-score answer needs).
+- **7 convention tasks:** a small change that should use a named internal helper, plus a test command. Each comes from a real commit that reused the helper; only 7 clean ones were found. One task (beets-conv-7116) accepts either of two helpers that do the same job. The second was added after the first baseline run, when the agent used it, and the saved result was rescored.
 
 The cutoffs are after the eval model's training data cutoff (June 2026). For QA questions, favor code that changed between June 2026 and the cutoff, so the model can't answer from memory.
 
@@ -52,5 +58,12 @@ The cutoffs are after the eval model's training data cutoff (June 2026). For QA 
 - **Extension:** How would you add a new X (plugin, middleware, task option)? Which existing one is the best model to copy?
 - **Testing:** How do the tests for X build their fixtures? Which helper do they use?
 
+## How the prompts were written
+The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
+
+The understanding questions and their answer keys were also drafted by Claude, in a separate session that saw only the code at the cutoff. Another session checked every answer against that code and, where possible, by running it; each task's `notes` says how. Of 40 drafts, one was dropped and four were corrected, and a person picked the final 25. Every question ends with "Answer from the code in this repository." That line was added after a first baseline run, in which Claude Sonnet 5 answered four of the `task` questions from memory without opening a file; all 25 were then run again. Questions written by a Claude model may suit a Claude agent, but every condition gets the same ones, so the comparison between conditions still holds.
+
 ## Fairness
-Every condition gets the same prompt text, the same `--max-turns` and a fresh checkout per run. Each run file records the Claude Code version and model. Runs can't see git history after their checkout commit, and web tools are disabled.
+The model was picked with a trial of the 15 bug fixes, one run each without repoctx: Sonnet 5.5 solved 15, Haiku 5.5 solved 13 and Sonnet 5 solved 11. Sonnet 5 leaves the most room to see a difference. With this few tasks, tokens per task is the main measure and the pass rate is a check that quality doesn't drop.
+
+Every condition gets the same prompt text, the same `--max-turns` and a fresh checkout per run. The agent is Claude Sonnet 5 at medium effort (`eval.model` and `eval.effort`). Each run file records both, plus the Claude Code version, and `repoctx eval run` refuses to mix runs made with different settings. Runs can't see git history after their checkout commit, and web tools are disabled.

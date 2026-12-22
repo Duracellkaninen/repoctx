@@ -1,0 +1,227 @@
+# Understanding questions, answered on the code at the cutoff. The agent sees only `prompt`.
+# Drafted by a model from that code, checked in a separate session that also ran it, picked by a person.
+tasks:
+  - id: hono-qa-01
+    type: qa
+    repo: hono
+    prompt: |
+      An app made with plain `new Hono()` has a route pattern that Hono's regular-expression
+      router can't handle. When is this discovered, what happens then, and what happens if you
+      try to add another route afterwards?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/router/smart-router/router.ts
+        - src/hono.ts
+        - src/router/reg-exp-router/router.ts
+      symbols:
+        - SmartRouter
+        - RegExpRouter
+        - TrieRouter
+        - UnsupportedPathError
+      answer: |
+        It is discovered on the first request, not when the route is added, because the default
+        router only collects routes until then. On that request it tries the regular-expression
+        router; when that refuses a path, all routes are given to the trie router instead, which
+        is used from then on. Adding a route after the first request throws an error saying the
+        matcher is already built.
+      must_mention:
+        - It is discovered at the first request; until then routes are only collected
+        - Hono falls back to another router (the trie router) for all routes
+        - Adding routes after that throws an error
+    notes: 'flow, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-02
+    type: qa
+    repo: hono
+    prompt: |
+      The cache middleware is used on a QUERY route that receives a small multipart form. An
+      earlier middleware reads the body, in one app with `c.req.parseBody()` and in another
+      with `c.req.formData()`. In which app can responses be cached, and why not in the other?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/middleware/cache/index.ts
+        - src/utils/body.ts
+        - src/request.ts
+      symbols:
+        - createQueryDigest
+        - bodyCache
+        - cloneRawRequest
+        - parseFormData
+      answer: |
+        Only in the app that uses `parseBody()`. The cache key includes a hash of the request
+        body. `parseBody()` reads and keeps the raw bytes first, so the exact body can be
+        hashed. `formData()` keeps only the parsed form, and turning that back into a multipart
+        body would give a different boundary each time, so the cache middleware leaves such
+        requests uncached.
+      must_mention:
+        - Cached with parseBody(), not with formData()
+        - The cache key for QUERY contains a hash of the request body
+        - parseBody() keeps the raw bytes; formData() keeps only the parsed form, which can't be rebuilt
+          identically (boundary changes)
+    notes: 'why, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-04
+    type: qa
+    repo: hono
+    prompt: |
+      A handler's response has `Cache-Control`, `Content-Type` and a custom `X-Info` header.
+      The ETag middleware finds that the client already has this version and answers 304,
+      using a new response that it creates with only an `ETag` header. Which of the handler's
+      headers reach the client, and how do they get onto the new response?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/middleware/etag/index.ts
+        - src/context.ts
+      symbols:
+        - RETAINED_304_HEADERS
+        - retainedHeaders
+        - createResponseInstance
+      answer: |
+        Only `Cache-Control` (and `ETag`). When a new response is assigned to `c.res`, the
+        context copies the headers of the old one onto it, apart from `Content-Type`. The
+        middleware then deletes every header that isn't on its list of headers to keep, which
+        removes `X-Info`. The list can be changed with the `retainedHeaders` option.
+      must_mention:
+        - Cache-Control is kept; X-Info and Content-Type are not
+        - Assigning c.res copies the previous response's headers to the new one
+        - The middleware then removes headers that aren't on its keep list (retainedHeaders)
+    notes: 'flow, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-05
+    type: qa
+    repo: hono
+    prompt: |
+      An app uses the method-not-allowed middleware and has only a GET route for `/items/:id`.
+      That route answers 404 when an item doesn't exist, either by returning a 404 response or
+      by throwing an error. How does the middleware avoid turning these real 404s into a 405?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/middleware/method-not-allowed/index.ts
+        - src/compose.ts
+      symbols:
+        - methodNotAllowed
+        - allowedMethods
+        - methodRouter
+      answer: |
+        After a 404 it collects the methods registered for that path. If the request's own
+        method is among them, the 404 came from the route itself and is left alone; a 405 is
+        only sent if the path exists for other methods only. If an error was thrown, the
+        middleware stops earlier and leaves the response as it is.
+      must_mention:
+        - It leaves the 404 alone if the request's method is registered for that path
+        - It also leaves the response alone if an error was thrown
+    notes: 'errors, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-07
+    type: qa
+    repo: hono
+    prompt: |
+      A Hono app on AWS Lambda passes its own `isContentTypeBinary` function to `handle`, and
+      that function always returns false. The compress middleware gzips a JSON response. Is
+      the body still base64-encoded in the Lambda result, and why?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/adapter/aws-lambda/handler.ts
+        - src/middleware/compress/index.ts
+      symbols:
+        - createResult
+        - isContentEncodingBinary
+        - defaultIsContentTypeBinary
+      answer: |
+        Yes. The function only decides based on the content type. If it says "not binary", Hono
+        also looks at the `Content-Encoding` header, and anything other than `identity`, such as
+        gzip, makes the body count as binary and be base64-encoded. The option can't turn that
+        off.
+      must_mention:
+        - Yes, it is base64-encoded
+        - Besides the content type, the Content-Encoding header is checked; gzip counts as binary
+        - The custom function doesn't override that second check
+    notes: 'settings, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-10
+    type: qa
+    repo: hono
+    prompt: |
+      With the typed client (`hc`), you send `{ json: {...} }` and pass
+      `headers: { 'Content-Type': 'application/vnd.api+json' }` as a request option. Which
+      content type is sent? Is there another option that does let you change it, and what is
+      the side effect of using it?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/client/client.ts
+        - src/client/types.ts
+      symbols:
+        - ClientRequestImpl
+        - cType
+        - headerValues
+      answer: |
+        `application/json` is sent, because the client sets the content type for a JSON body
+        after merging in your headers. You can change it with the `init` option, whose values
+        are applied last. The side effect is that `init.headers` replaces all headers the client
+        had put together, not just this one.
+      must_mention:
+        - application/json is sent; the client overwrites the header you gave
+        - init.headers can change it, because init is applied last
+        - init.headers replaces all the other headers too
+    notes: 'settings, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-12
+    type: qa
+    repo: hono
+    prompt: |
+      The jwk middleware gets its keys from a `jwks_uri`, and the app has no `onError` of its
+      own. A client sends a well-formed token. Which status code does the client get if the
+      key server answers with a 500, and which if the key server can't be reached at all (the
+      fetch itself fails)? Why do they differ?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/middleware/jwk/jwk.ts
+        - src/utils/jwt/jwt.ts
+      symbols:
+        - verifyWithJwks
+        - unauthorizedResponse
+      answer: |
+        If the key server answers with an error, the client gets 500. If it can't be reached,
+        the client gets 401. The middleware passes on a failure only when it is a plain `Error`,
+        which is what Hono throws for a bad answer from the key server. A failed fetch gives a
+        `TypeError`, which is treated like an invalid token.
+      must_mention:
+        - 'Key server answers with an error: 500'
+        - 'Key server can''t be reached: 401'
+        - Only plain Error objects are passed on; a failed fetch throws a different type (TypeError) and
+          is treated as an invalid token
+    notes: 'errors, very hard; older code. Answer check: ran it on the code at the cutoff.'
+  - id: hono-qa-13
+    type: qa
+    repo: hono
+    prompt: |
+      `app.query()` was recently added for the QUERY method. If you wanted a similar
+      `app.purge()` for a PURGE method, what would you have to change in Hono? What can you
+      already do for PURGE, on the server and in the typed client, without changing anything?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - src/router.ts
+        - src/hono-base.ts
+      symbols:
+        - METHODS
+        - HandlerInterface
+      answer: |
+        Add `purge` to the central list of HTTP methods, because the app creates its method
+        functions from that list, and declare a typed `purge` property on the base app class.
+        Without changes, `app.on('PURGE', path, handler)` already works, because routes accept
+        any method name, and the typed client then offers `$purge` for that route.
+      must_mention:
+        - Add it to the shared list of methods (METHODS), from which the app's functions are made
+        - Declare the typed property on the base Hono class
+        - app.on('PURGE', ...) already works, and $purge works in the typed client for such a route
+    notes: 'extending, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'

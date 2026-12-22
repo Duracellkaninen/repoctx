@@ -3,62 +3,26 @@
 # text in `prompt`, then move the entry into a file under eval/tasks/.
 # `notes` and `key.files` are for you only; the agent sees nothing but `prompt`.
 tasks:
-- id: hono-bf-5311
-  type: bugfix
-  repo: hono
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - src/helper/accepts/accepts.ts
-    - src/middleware/language/language.ts
-  setup:
-    apply_tests_from: f147de5ea1eeadd4b4851ab075999673e140a303
-  check:
-    cmd: npx vitest --run --coverage.enabled=false src/helper/accepts/accepts.test.ts src/middleware/language/index.test.ts
-    timeout_s: 900
-  notes: 'fix(accepts, language): skip accept entries with quality 0 when matching (#5311) | fix f147de5ea1
-    (2026-09-12)'
-- id: hono-bf-5366
-  type: bugfix
-  repo: hono
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - src/request.ts
-  setup:
-    apply_tests_from: edd138ee3049749190de3dcd7e32d7bcbf224e41
-  check:
-    cmd: npx vitest --run --coverage.enabled=false src/request.test.ts
-    timeout_s: 900
-  notes: 'fix(request): keep the request media type when reusing a cached body (#5366) | fix edd138ee30
-    (2026-09-12)'
-- id: hono-bf-5380
-  type: bugfix
-  repo: hono
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - src/jsx/components.ts
-    - src/jsx/streaming.ts
-  setup:
-    apply_tests_from: cb5bea3614e6591e8ab933ef9a38ce7addf1d09a
-  check:
-    cmd: npx vitest --run --coverage.enabled=false src/helper/streaming/sse.test.tsx
-    timeout_s: 900
-  notes: 'fix(jsx): replace Suspense and ErrorBoundary content across newlines (#5380) | fix cb5bea3614
-    (2026-09-20)'
 - id: hono-bf-5373
   type: bugfix
   repo: hono
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    With `LinearRouter`, a route parameter matches an empty path segment, and my handler gets an empty string.
+
+    ```ts
+    import { Hono } from 'hono'
+    import { LinearRouter } from 'hono/router/linear-router'
+
+    const app = new Hono({ router: new LinearRouter() })
+    app.get('/u/:id/posts', (c) => c.json({ id: c.req.param('id') }))
+
+    await app.request('/u/42/posts') // 200 { "id": "42" }
+    await app.request('/u//posts')   // 200 { "id": "" }
+    ```
+
+    I expected the second request to be a 404, because there is no id in the URL. That is also what I get with the other routers for the same route and the same request.
+
+    This matters because my handlers rely on `id` having a value. With this router, a badly built link like `/u//posts` ends up in a database query with an empty id instead of a "not found" page.
   key:
     files:
     - src/router/linear-router/router.ts
@@ -133,43 +97,6 @@ tasks:
     cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/serve-static/index.test.ts
     timeout_s: 900
   notes: 'fix(serve-static): only serve GET and HEAD requests (#5514) | fix 588ec13fa6 (2026-10-13)'
-- id: hono-bf-5423
-  type: bugfix
-  repo: hono
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - src/router/trie-router/node.ts
-  setup:
-    apply_tests_from: 08807ce12aa3aa27c8c5adf63e677bbab6bceda9
-  check:
-    cmd: pnpm exec vitest --run --coverage.enabled=false src/hono.test.ts src/router/linear-router/router.test.ts
-      src/router/pattern-router/router.test.ts src/router/reg-exp-router/prepared-router.test.ts src/router/reg-exp-router/router.test.ts
-      src/router/smart-router/router.test.ts src/router/trie-router/router.test.ts src/router/trie-router/node.test.ts
-    timeout_s: 900
-  notes: 'fix(trie-router): keep first value for duplicate path params (#5422) (#5423) | fix 08807ce12a
-    (2026-10-16)'
-- id: hono-bf-5590
-  type: bugfix
-  repo: hono
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - src/middleware/basic-auth/index.ts
-    - src/middleware/bearer-auth/index.ts
-    - src/middleware/jwk/jwk.ts
-    - src/middleware/jwt/jwt.ts
-  setup:
-    apply_tests_from: ed1d5f72135ccf7e09c17d64dc4af7588dd3e491
-  check:
-    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/basic-auth/index.test.ts src/middleware/bearer-auth/index.test.ts
-      src/middleware/jwt/index.test.ts
-    timeout_s: 900
-  notes: 'fix(auth): escape backslashes in the WWW-Authenticate realm (#5590) | fix ed1d5f7213 (2026-10-28)'
 - id: hono-bf-5607
   type: bugfix
   repo: hono
@@ -204,8 +131,27 @@ tasks:
   type: bugfix
   repo: hono
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    The `etag` middleware does not recognise a matching `If-None-Match` header when the ETag contains a comma.
+
+    ```ts
+    const app = new Hono()
+    app.use(etag())
+    app.get('/', (c) => c.text('cached content', 200, { ETag: '"revision,1"' }))
+
+    const res = await app.request('/', {
+      headers: { 'If-None-Match': '"revision,1"' },
+    })
+    res.status // 200, expected 304
+    ```
+
+    A comma is allowed inside the quotes of an ETag, so this should be a 304 with an empty body and the original `ETag` header.
+
+    It should also work when:
+
+    - one side is weak and the other is not, such as `W/"revision,1"` and `"revision,1"`
+    - the header lists several tags, with or without spaces around the commas between them, such as `"other", "revision,1" , "last"` or `"other,2", W/"revision,1"`
+
+    Only whole tags should match. If the response has the ETag `"revision"` and the client sends `"revision,1", "other"`, the answer should be a normal 200 with the full body.
   key:
     files:
     - src/middleware/etag/index.ts
@@ -219,8 +165,25 @@ tasks:
   type: bugfix
   repo: hono
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    Some of the inline scripts in a streamed page are missing the nonce that I set.
+
+    My site has a Content Security Policy that only allows inline scripts with a nonce, so I pass one with `StreamingContext`:
+
+    ```tsx
+    const stream = renderToReadableStream(
+      <StreamingContext value={{ scriptNonce: 'abc123' }}>
+        <ErrorBoundary fallback={<p>Out of service</p>}>
+          <Suspense fallback={<p>Loading...</p>}>
+            <Content />
+          </Suspense>
+        </ErrorBoundary>
+      </StreamingContext>
+    )
+    ```
+
+    In the output, some of the script tags are `<script nonce="abc123">`, but there is also a plain `<script>`. The browser blocks that one, so the page does not update the way it should.
+
+    I expected every inline script in the stream to have the nonce, both when `Content` renders normally and when it throws and the error fallback is shown. Apart from the added attribute, the output should stay exactly the same.
   key:
     files:
     - src/jsx/components.ts
@@ -235,8 +198,34 @@ tasks:
   type: bugfix
   repo: hono
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    When I pass a ref to an element and render it on the server, the ref ends up in the HTML.
+
+    ```tsx
+    import { useRef } from 'hono/jsx'
+
+    const App = () => {
+      const ref = useRef(null)
+      return <a ref={ref} href='/'>x</a>
+    }
+
+    console.log((<App />).toString())
+    ```
+
+    Expected:
+
+    ```html
+    <a href="/">x</a>
+    ```
+
+    Actual:
+
+    ```html
+    <a ref="[object Object]" href="/">x</a>
+    ```
+
+    A ref only means something in the browser, so it should never be in server-rendered HTML, whether it is an object from `useRef()` or a function.
+
+    I use the same components in a project that has `"jsx": "precompile"` in its compiler options, so please make sure that refs are left out there as well.
   key:
     files:
     - src/jsx/base.ts

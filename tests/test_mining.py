@@ -19,6 +19,10 @@ def repo(tmp_path) -> Repo:
 def test_classify_path():
     assert classify_path("taskfile/ast/task_test.go") == "test"
     assert classify_path("testdata/foo/Taskfile.yml") == "test"
+    assert classify_path("testdata/list_json_dir/sub/in.txt") == "test"
+    assert classify_path("testdata/includes/README.md") == "test"
+    assert classify_path("docs/tests/in.txt") == "ignored"
+    assert classify_path("notes.txt") == "ignored"
     assert classify_path("internal/fingerprint/sources.go") == "source"
     assert classify_path("test/plugins/test_lastgenre.py") == "test"
     assert classify_path("beetsplug/lastgenre/__init__.py") == "source"

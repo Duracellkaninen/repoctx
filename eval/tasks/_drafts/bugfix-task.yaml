@@ -7,8 +7,31 @@ tasks:
   type: bugfix
   repo: task
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    Answering "no" to a task's `prompt` gives the wrong exit code. The CLI reference lists 205 for "task cancelled by user", but I always get 201.
+
+    ```yaml
+    version: '3'
+
+    tasks:
+      release:
+        prompt: Continue?
+        cmds:
+          - echo done
+    ```
+
+    ```console
+    $ task release
+    Continue? [y/N]: n
+    task: Failed to run task "release": task: Task "release" cancelled by user
+    $ echo $?
+    201
+    ```
+
+    I expected 205, so that a script calling Task can tell "the user said no" apart from "a command failed".
+
+    I also use Task as a Go library and see the same thing there: the error I get back from running the task returns 201 from `Code()`, and it should be 205.
+
+    A task that fails because one of its commands failed should keep giving 201.
   key:
     files:
     - errors/errors_task.go
@@ -18,21 +41,6 @@ tasks:
     cmd: go test -count=1 ./errors
     timeout_s: 900
   notes: 'fix: unwrap inner TaskError code from TaskRunError (#3041) | fix 24c4ee6caa (2026-09-26)'
-- id: task-bf-3070
-  type: bugfix
-  repo: task
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - requires.go
-  setup:
-    apply_tests_from: 4b5f9fe593f229734432c416a2ade7837fb903de
-  check:
-    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
-    timeout_s: 900
-  notes: 'fix: resolve dynamic enum refs in interactive prompts (#3070) | fix 4b5f9fe593 (2026-11-01)'
 - id: task-bf-2916
   type: bugfix
   repo: task
@@ -48,21 +56,6 @@ tasks:
     cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
     timeout_s: 900
   notes: 'fix: escape regex metacharacters in WildcardMatch (#2916) | fix e2331d40e8 (2026-11-01)'
-- id: task-bf-3081
-  type: bugfix
-  repo: task
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - taskfile/reader.go
-  setup:
-    apply_tests_from: 7e4cccde96b00b0f23c1f5d938cf63256e24d0db
-  check:
-    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
-    timeout_s: 900
-  notes: 'fix: skip optional remote includes on offline cache miss (#3081) | fix 7e4cccde96 (2026-11-05)'
 - id: task-bf-3091
   type: bugfix
   repo: task
@@ -81,22 +74,6 @@ tasks:
     cmd: go test -count=1 ./taskfile
     timeout_s: 900
   notes: 'fix(remote): refuse a redirect that drops TLS (#3091) | fix 9f22434fca (2026-11-08)'
-- id: task-bf-3109
-  type: bugfix
-  repo: task
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - executor.go
-    - help.go
-  setup:
-    apply_tests_from: a1fc51c92d7cb9c611413af2ee69ba293a53d541
-  check:
-    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
-    timeout_s: 900
-  notes: 'fix: do not update task fingerprints when listing tasks as JSON (#3109) | fix a1fc51c92d (2026-11-29)'
 - id: task-bf-3122
   type: bugfix
   repo: task
@@ -129,27 +106,43 @@ tasks:
     cmd: go test -count=1 ./internal/fingerprint
     timeout_s: 900
   notes: 'fix: apply shell options to status commands (#3108) | fix 18fa3e7982 (2026-12-13)'
-- id: task-bf-3112
-  type: bugfix
-  repo: task
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - variables.go
-  setup:
-    apply_tests_from: 18b8730f991cac1f3a830642ee77e26965601c53
-  check:
-    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
-    timeout_s: 900
-  notes: 'fix: check --list --json sources from the Taskfile''s directory (#3112) | fix 18b8730f99 (2026-12-13)'
 - id: task-bf-3074
   type: bugfix
   repo: task
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    When several dependencies of a task fail, Task only tells me about one of them.
+
+    ```yaml
+    version: '3'
+
+    tasks:
+      check:
+        deps: [lint, test, docs]
+
+      lint:
+        cmd: exit 1
+
+      test:
+        cmd: exit 1
+
+      docs:
+        cmd: exit 0
+    ```
+
+    `task check` runs all three, but the error at the end names either `lint` or `test`, and which one it is changes from run to run:
+
+    ```text
+    task: Failed to run task "check": task: Failed to run task "lint": exit status 1
+    ```
+
+    With ten or more checks this gets annoying. I fix the one that was reported, run everything again, and only then learn that another one had failed the first time too.
+
+    I would like the error to list every dependency that failed, one per line, always in the order they are written under `deps`:
+
+    ```text
+    task: Failed to run task "check": task: Failed to run task "lint": exit status 1
+    task: Failed to run task "test": exit status 1
+    ```
   key:
     files:
     - errors/errors.go
@@ -160,23 +153,6 @@ tasks:
     cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
     timeout_s: 900
   notes: 'fix: report all dependency failures instead of only the first (#3074) | fix 0f7a94d4a1 (2026-12-13)'
-- id: task-bf-3155
-  type: bugfix
-  repo: task
-  prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
-  key:
-    files:
-    - compiler.go
-    - taskfile/ast/vars.go
-  setup:
-    apply_tests_from: d014b41a3aecd7605054a32e79fc285e572ab19e
-  check:
-    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths . ./taskfile/ast
-    timeout_s: 900
-  notes: 'fix: keep secret variables masked when overridden from the CLI or a call (#3155) | fix d014b41a3a
-    (2026-12-20)'
 - id: task-bf-3157
   type: bugfix
   repo: task
@@ -196,8 +172,30 @@ tasks:
   type: bugfix
   repo: task
   prompt: |
-    TODO: write the issue text: what you did, what you expected, what happened.
-    No hints about where the bug is or how to fix it.
+    Task fails if there is an apostrophe anywhere in the path to my project.
+
+    I have a folder called `test'd` with a `test.in` file and this Taskfile:
+
+    ```yaml
+    version: '3'
+
+    tasks:
+      default:
+        sources: ['*.in']
+        generates: [test.out]
+        cmds:
+          - cp test.in test.out
+    ```
+
+    Running `task` in it gives:
+
+    ```text
+    task: Failed to run task "default": 1:56: reached EOF without closing quote `'`
+    ```
+
+    It should behave as in any other folder: run the first time, be up to date the second time, and run again after `test.in` changes. A folder with two apostrophes, such as `a'b'c`, should work the same way. I have also seen cases where there was no error but the task was rebuilt every time.
+
+    Quotes that I write in a `sources` pattern myself follow shell rules, and that should stay so. For example, `/work/"a'b'c"/*.in` matches files in the folder `a'b'c`, while `/work/a'b'c/*.in` matches files in the folder `abc`.
   key:
     files:
     - internal/execext/exec.go

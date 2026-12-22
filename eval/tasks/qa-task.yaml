@@ -1,0 +1,266 @@
+# Understanding questions, answered on the code at the cutoff. The agent sees only `prompt`.
+# Drafted by a model from that code, checked in a separate session that also ran it, picked by a person.
+tasks:
+  - id: task-qa-01
+    type: qa
+    repo: task
+    prompt: |
+      Task stores the fingerprint of a task's `sources` before the task's commands run. If a
+      command then fails, what stops the next run from treating the task as up to date? Does
+      this protection work for both `method: checksum` and `method: timestamp`?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/fingerprint/sources_checksum.go
+        - internal/fingerprint/sources_timestamp.go
+        - task.go
+      symbols:
+        - OnError
+        - statusOnError
+        - ChecksumChecker
+        - TimestampChecker
+      answer: |
+        When a command fails, Task calls a clean-up step on the fingerprint checker. For
+        `checksum` that step deletes the stored checksum file, so the next run sees a difference
+        and runs again. For `timestamp` the step does nothing, although the timestamp file was
+        already created or updated, so a failed task can be treated as up to date next time.
+      must_mention:
+        - A failing command triggers a clean-up (OnError) on the fingerprint checker
+        - With checksum, the stored checksum file is deleted, so the task runs again
+        - With timestamp, the clean-up does nothing, so a failed run can count as up to date
+    notes: 'errors, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-02
+    type: qa
+    repo: task
+    prompt: |
+      A command in a task is stopped because it ran longer than its `timeout`. With which exit
+      code does the `task` program itself end, without and with the `--exit-code` flag, and
+      why do they differ?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - errors/errors_task.go
+        - cmd/task/task.go
+        - errors/errors.go
+      symbols:
+        - TaskRunError
+        - TaskExitCode
+        - TimeoutExitCode
+        - CodeTaskRunError
+      answer: |
+        Without the flag it exits with 201, the general "failed to run task" code, because the
+        timeout error is wrapped in a task run error before it reaches the main program. With
+        `--exit-code` the wrapped error is inspected, the timeout is found, and it exits with
+        124.
+      must_mention:
+        - 'Without the flag: 201 (the general task-run-error code)'
+        - 'With --exit-code: 124'
+        - The timeout error is wrapped in a general run error; only the flag makes Task look inside it
+    notes: 'errors, medium; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-05
+    type: qa
+    repo: task
+    prompt: |
+      The same Taskfile is included twice under two different namespaces, each time with
+      different `vars`. It contains a task with `run: once`, and that task is called through
+      both namespaces in one run. Is it executed once or twice, and what does Task compare to
+      decide?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/hash/hash.go
+        - taskfile/ast/task.go
+        - task.go
+      symbols:
+        - LocalName
+        - startExecution
+        - executionHashes
+      answer: |
+        Once. For `run: once` Task identifies a task by the path of the Taskfile it was defined
+        in plus its name without the namespace. Both includes give the same identity, and the
+        variables are not part of it, so the second call reuses the first execution.
+      must_mention:
+        - It runs once
+        - The key is the Taskfile's location plus the task name without its namespace
+        - The differing variables are not part of the key
+    notes: 'flow, hard; older code. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-06
+    type: qa
+    repo: task
+    prompt: |
+      A remote Taskfile over HTTP has a cached copy that has expired, and `--offline` is not
+      used. What happens (a) if the download takes longer than the allowed time, and (b) if
+      the server answers right away with an error or refuses the connection?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - taskfile/reader.go
+        - taskfile/node_http.go
+      symbols:
+        - cacheFound
+        - cacheValid
+        - TaskfileFetchFailedError
+        - verifyPinnedChecksum
+      answer: |
+        (a) Task falls back to the cached copy, even though it has expired. (b) Task stops with
+        an error and doesn't use the cache. The fallback only applies when the time limit was
+        reached or the download was cancelled, not for other download failures.
+      must_mention:
+        - (a) On a timeout, the expired cached copy is used
+        - (b) On an immediate error or refused connection, Task fails and doesn't use the cache
+        - The fallback depends on the request having timed out or been cancelled
+    notes: 'errors, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-08
+    type: qa
+    repo: task
+    prompt: |
+      A task uses `use_gitignore: true`, and the build output listed in its `generates` is
+      itself gitignored. Does Task think the output is missing and run the task every time?
+      Explain where the ignore rules are applied and where they are not.
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/fingerprint/glob.go
+        - internal/fingerprint/sources_checksum.go
+        - internal/fingerprint/sources_timestamp.go
+      symbols:
+        - Globs
+        - glob
+        - filterGitignored
+        - ShouldUseGitignore
+      answer: |
+        No. The check that the output files exist looks them up directly, without the gitignore
+        filter, for both `checksum` and `timestamp`. The filter is applied to the list of source
+        files. With `timestamp` it also drops ignored outputs from the time comparison, but
+        Task's own timestamp file is then used instead. Because that file is only created on the
+        second run, a `timestamp` task runs one extra time before it counts as up to date.
+      must_mention:
+        - No, ignored output does not make the task run every time
+        - The check that outputs exist does not use the gitignore filter
+        - The filter is applied when source files are collected
+    notes: 'flow, very hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-09
+    type: qa
+    repo: task
+    prompt: |
+      A Taskfile includes a second one with `excludes: ['debug:*']`. The second Taskfile has
+      no tasks written with that prefix; it only includes a third Taskfile under the namespace
+      `debug`. Are the third file's tasks left out, and what about the way included files are
+      combined makes that so?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - taskfile/ast/graph.go
+        - taskfile/ast/tasks.go
+        - taskfile/ast/include.go
+      symbols:
+        - isTaskExcluded
+        - taskNameWithNamespace
+        - TopologicalSort
+        - Merge
+      answer: |
+        Yes, they are left out. Included files are merged from the innermost outwards, and each
+        merge adds the namespace to the task names. So when the second file is merged into the
+        first, the third file's tasks are already called `debug:...`, and the exclusion matches
+        on that prefix.
+      must_mention:
+        - Yes, the tasks are left out
+        - Files are merged innermost first
+        - The namespace is already part of the task name when the exclusion is checked
+    notes: 'flow, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-10
+    type: qa
+    repo: task
+    prompt: |
+      A Taskfile sets `output: group`. Someone sets only `TASK_OUTPUT_GROUP_ERROR_ONLY=true`
+      in their environment and runs a task. What happens, and why doesn't the Taskfile's
+      setting help?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/flags/flags.go
+        - cmd/task/task.go
+        - setup.go
+      symbols:
+        - Validate
+        - getConfig
+        - ErrorOnly
+        - setupOutput
+      answer: |
+        Task stops with an error saying the error-only option can't be set without
+        `--output=group`. The environment variable is treated as if the flag had been given, and
+        the options are validated before the Taskfile is read, so only an output style from the
+        flag or `TASK_OUTPUT` counts. Setting `TASK_OUTPUT=group` as well fixes it.
+      must_mention:
+        - Task exits with an error instead of running the task
+        - The environment variable acts as the value of the command-line flag
+        - 'The check happens before the Taskfile is read, so output: group there is not seen'
+    notes: 'settings, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'
+  - id: task-qa-13
+    type: qa
+    repo: task
+    prompt: |
+      You want to add a new value for a task's `method` setting, next to `checksum`,
+      `timestamp` and `none`, with its own template variable. What must the new code provide,
+      and which existing places must learn about the new name?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/fingerprint/checker.go
+        - internal/fingerprint/sources.go
+        - internal/fingerprint/fingerprinter.go
+      symbols:
+        - SourcesCheckable
+        - NewSourcesChecker
+        - Kind
+      answer: |
+        Write a type with the four operations a sources checker needs: is it up to date, its
+        value, clean-up on error, and its kind. Then add the name in two places: where a checker
+        is created from the method name, or it is rejected as invalid, and where the method name
+        is turned into a kind, or it is treated as `checksum` and gets the wrong template
+        variable.
+      must_mention:
+        - A new type implementing the sources checker interface (up-to-date, value, on-error, kind)
+        - Add it where the checker is created from the method name (NewSourcesChecker)
+        - Add it where the kind is decided (Fingerprinter.Kind), which otherwise falls back to checksum
+    notes: 'extending, hard; code changed since June 2026. Answer check: read in the code, not run.'
+  - id: task-qa-14
+    type: qa
+    repo: task
+    prompt: |
+      When a command uses a variable marked `secret: true`, the log shows `*****` but the
+      command runs with the real value. How and when is the logged version made? What does the
+      log show for a command that reads one value out of a secret map, such as
+      `{{index .M "k"}}`?
+
+      Answer from the code in this repository.
+    key:
+      files:
+        - internal/templater/secrets.go
+        - variables.go
+        - task.go
+      symbols:
+        - MaskSecrets
+        - MaskSecretsWithExtra
+        - LogCmd
+      answer: |
+        The command template is rendered twice: once with the real values for running, and once
+        with a copy of the variables in which secrets are replaced by `*****`. The second result
+        is stored next to the real command when the task is compiled; for deferred commands this
+        happens just before they run. For the map, the log shows the original, unrendered
+        template: masking replaces the whole map with the text `*****`, so looking inside it
+        fails, and Task then logs the template text instead.
+      must_mention:
+        - The template is rendered separately with a copy of the variables where secrets are masked
+        - 'The masked text is stored beside the real command at compile time (deferred: when they run)'
+        - For the secret map, the unrendered template is logged, because rendering it with the masked
+          value fails
+    notes: 'where, hard; code changed since June 2026. Answer check: ran it on the code at the cutoff.'

@@ -41,6 +41,8 @@ class TaskKey(_Strict):
     files: list[str] = Field(default_factory=list)
     symbols: list[str] = Field(default_factory=list)
     answer: str | None = None
+    # QA only: the facts a full-score answer needs, shown to the grader.
+    must_mention: list[str] = Field(default_factory=list)
     helper: str | None = None
     # Regex searched in the agent's added lines; defaults to the helper name as a literal.
     helper_pattern: str | None = None

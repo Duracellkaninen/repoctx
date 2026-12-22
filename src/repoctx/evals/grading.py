@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 GRADES_PATH = Path("eval/grades.jsonl")
+CHECKS_PATH = Path("eval/spot_checks.jsonl")  # a person's grades of judged answers
+HUMAN = "human"
 SCORES = (0.0, 0.5, 1.0)
 
 
@@ -62,7 +64,39 @@ def to_grade(
     return sorted(todo, key=lambda r: blind_id(r, seed))
 
 
-def save_grade(record: dict[str, Any], score: float, path: Path = GRADES_PATH) -> None:
+def to_check(
+    records: list[dict[str, Any]],
+    grades: dict[str, dict[str, Any]],
+    checks: dict[str, dict[str, Any]],
+    count: int,
+) -> list[dict[str, Any]]:
+    """`count` randomly picked judged answers, minus those a person has already checked."""
+    judged = [
+        r
+        for r in qa_records(records)
+        if grade_for(r, grades) is not None and grades[run_key(r)].get("grader", HUMAN) != HUMAN
+    ]
+    picked = sorted(judged, key=lambda r: blind_id(r, "spot-check"))[:count]
+    return [r for r in picked if grade_for(r, checks) is None]
+
+
+def agreement(
+    records: list[dict[str, Any]],
+    grades: dict[str, dict[str, Any]],
+    checks: dict[str, dict[str, Any]],
+) -> list[tuple[dict[str, Any], float, float]]:
+    """(record, the judge's score, the person's score) for every spot-checked answer."""
+    out = []
+    for r in qa_records(records):
+        judge, person = grade_for(r, grades), grade_for(r, checks)
+        if judge is not None and person is not None:
+            out.append((r, judge, person))
+    return out
+
+
+def save_grade(
+    record: dict[str, Any], score: float, path: Path = GRADES_PATH, grader: str = HUMAN
+) -> None:
     if score not in SCORES:
         raise ValueError(f"score must be one of {SCORES}")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +106,7 @@ def save_grade(record: dict[str, Any], score: float, path: Path = GRADES_PATH) -
         "condition": record["condition"],
         "repeat": record["repeat"],
         "score": score,
+        "grader": grader,
         "answer_sha256": answer_hash(record),
         "graded_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }

@@ -46,7 +46,10 @@ mcp:
 
 eval:                               # headless Claude Code runs; identical for every condition
   claude_cmd: [claude]
-  model: claude-opus-5-5            # pinned so conditions run months apart use the same model
+  model: claude-sonnet-5            # pinned so conditions run months apart use the same model
+  effort: medium                    # low | medium | high | xhigh | max; also pinned across conditions
+  judge_model: claude-opus-5-6      # grades the QA answers; the same for every condition
+  judge_effort: medium
   max_turns: 50
   timeout_s: 1800                   # per run, wall clock
   permission_mode: acceptEdits
@@ -64,10 +67,15 @@ eval:                               # headless Claude Code runs; identical for e
     - Bash(go run:*)
     - Bash(gofmt:*)
     - Bash(uv run:*)
+    - Bash(python -m pytest:*)
     - Bash(pnpm test:*)
     - Bash(pnpm exec:*)
     - Bash(pnpm run:*)
     - Bash(npx vitest:*)
+    - Bash(npx vp test:*)
+    - Bash(npx tsc:*)
+    - Bash(npx eslint:*)
+    - Bash(npx prettier:*)
     - Bash(bun run:*)
     - Bash(bunx vitest:*)
     - Bash(git diff:*)

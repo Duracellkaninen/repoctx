@@ -1,0 +1,235 @@
+# Convention tasks: small features whose real commit reused an internal helper (`key.helper`).
+# The agent sees only `prompt`. Prompts were drafted by a model that had the original issue and
+# the tests but not the fix, then checked against the pre-fix code and reviewed by a person.
+tasks:
+- id: beets-conv-7087
+  type: convention
+  repo: beets
+  prompt: |
+    Add a way to start a Subsonic library scan by hand with the `subsonicupdate` plugin.
+
+    - A new command, `beet subsonicupdate`, asks the configured server to start a scan, right away and once.
+    - The command takes no arguments. If there are any, stop with a user error that says `subsonicupdate does not take arguments`, and do not contact the server.
+    - A new option, `auto`, in the `subsonic` section of the config, on by default. When it is on, a scan is requested once at the end of any command that changed the library or updated a smart playlist, as happens now. Commands that change nothing do not request one.
+    - With `auto: no`, a scan is never requested automatically. The command still works.
+
+    The user should be able to see how it went, so log the following in both cases:
+
+    - Success: `Updating Subsonic; scanning 1000 tracks`, with the count from the server.
+    - The server reports an error: log the error text from its answer, such as `Wrong username or password.` or `Not Found`.
+    - The answer is not JSON: `Subsonic server returned a non-JSON response`.
+    - The request cannot be made: `Error connecting to Subsonic server`, followed by the reason. This includes a `url` without `http://`, such as `localhost/airsonic`, where the reason is `No scheme supplied`.
+
+    None of these problems should make beets crash. Please document the command and the option.
+  key:
+    helper: Subcommand
+    files:
+    - beetsplug/subsonicupdate.py
+  setup:
+    apply_tests_from: 450402dcbd1e313a9760791960303d26a191cc5d
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_subsonicupdate.py
+    timeout_s: 900
+  notes: 'subsonicupdate: add a command to trigger a library scan on demand (#7087) | commit 450402dcbd
+    (2026-10-08)'
+- id: beets-conv-7053
+  type: convention
+  repo: beets
+  prompt: |
+    With the `edit` plugin you can choose "edit Candidates" (`c`) in the import prompt. After that, beets asks for the number of a candidate and accepts nothing else:
+
+    ```
+    # selection (default 1), Skip, Use as-is, as Tracks, Group albums,
+    Enter search, enter Id, aBort, eDit, edit Candidates? c
+    # selection (default 1)? u
+    Enter one of 1-5, :
+    ```
+
+    If none of the candidates are right, or you pressed `c` by accident, the only way out is Ctrl+C, which ends the whole import.
+
+    Add a "Back" choice to this second prompt, selected with `b`. It should take the user back to the normal import prompt for the same album, with all the usual choices available. Going back must not apply a candidate or change any tags, so choosing "Use as-is" afterwards should import the files exactly as they were.
+
+    Picking a candidate by number, and pressing enter for the default, should work as before.
+  key:
+    helper: input_options
+    files:
+    - beetsplug/edit.py
+  setup:
+    apply_tests_from: 8ce9c21948ca72ff801d9efdb35eda0632c9ebb9
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_edit.py
+    timeout_s: 900
+  notes: 'edit: add Back option to the edit Candidates prompt (#7053) | commit 8ce9c21948 (2026-11-01)'
+- id: beets-conv-7065
+  type: convention
+  repo: beets
+  prompt: |
+    The `lastgenre` plugin should reject empty values for its `whitelist` and `canonical` settings.
+
+    At the moment, both of these quietly use the built-in files, which is not what most people expect when they leave a setting empty:
+
+    ```yaml
+    lastgenre:
+      whitelist: ''
+      canonical:
+    ```
+
+    Instead, an empty string or a null value for either setting should stop beets with a normal user error, not a traceback. This should happen when the plugin loads its settings, before it looks up any genres. The messages should be:
+
+    ```
+    Invalid whitelist setting - true, false or path to custom file allowed
+    Invalid canonical setting - true, false or path to custom file allowed
+    ```
+
+    `true`, `false` and a path to a file should keep working as they do now. The old behaviour for empty strings was kept for backwards compatibility, and we no longer want it, so it can be removed. Please update the documentation if it mentions it.
+  key:
+    helper: UserError
+    files:
+    - beetsplug/lastgenre/__init__.py
+  setup:
+    apply_tests_from: 1a56ed566cf92c8072f768a27f5043cc8ecba896
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_lastgenre.py
+    timeout_s: 900
+  notes: 'lastgenre: raise UserError for an empty whitelist or canonical setting (#7065) | commit 1a56ed566c
+    (2026-10-07)'
+- id: hono-conv-5269
+  type: convention
+  repo: hono
+  prompt: |
+    In `bearerAuth`, it should be possible to fully control the error response. Today it is always JSON or plain text, so you cannot send, for example, `application/problem+json`.
+
+    Allow the `message` functions to return a `Response`:
+
+    ```ts
+    app.use('/api/*', bearerAuth({
+      token,
+      noAuthenticationHeader: {
+        message: () =>
+          new Response(JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401 }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/problem+json' },
+          }),
+      },
+    }))
+    ```
+
+    This should work for `noAuthenticationHeader`, `invalidAuthenticationHeader` and `invalidToken`.
+
+    The response is sent as it is, with its own status, headers and body. If the function returns a 403, the client gets a 403.
+
+    The only thing to add is the `WWW-Authenticate` header, with the value that the middleware would normally send, and only if the returned response does not have one. If it does, leave it alone.
+
+    The protected handler must not run. Messages given as a string or an object, or as a function that returns one of those, should work as before.
+  key:
+    helper: HTTPException
+    files:
+    - src/middleware/bearer-auth/index.ts
+  setup:
+    apply_tests_from: 06a45bc3a639c1f9eea28e16370bc03447f0d7cb
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/bearer-auth/index.test.ts
+    timeout_s: 900
+  notes: 'feat(bearer-auth): allow MessageFunction to return a Response (#5269) | commit 06a45bc3a6 (2026-10-25)'
+- id: task-conv-3156
+  type: convention
+  repo: task
+  prompt: |
+    Entries under `deps` should support `if` and `ignore_error`. Today both keys are silently ignored there.
+
+    ```yaml
+    version: '3'
+
+    tasks:
+      default:
+        deps:
+          - task: inner
+            if: 'false'
+          - task: boom
+            ignore_error: true
+        cmds:
+          - echo parent-done
+
+      inner:
+        cmds: [echo inner-ran]
+
+      boom:
+        cmds: [exit 3]
+    ```
+
+    Here `inner` should not run, and `default` should print `parent-done` and succeed.
+
+    `if` is a shell condition. The dependency runs only when it exits with 0. Templates in it are expanded first, and when the dependency uses `for`, that includes the loop variable, so each iteration is decided separately. A skipped dependency is not an error and the parent task continues. In verbose mode, print this line, with the parent task in brackets:
+
+    ```text
+    task: [default] if condition not met - dependency "inner" skipped
+    ```
+
+    With `ignore_error: true`, the parent task continues when the dependency fails, and also when it runs into its `timeout`. It does not cover mistakes in the Taskfile: depending on a task that does not exist must still be an error, with or without `ignore_error`.
+  key:
+    helper: execext.RunCommand
+    files:
+    - task.go
+    - taskfile/ast/dep.go
+    - taskfile/ast/fingerprint.go
+    - variables.go
+  setup:
+    apply_tests_from: c4360e52d379690df752c0ec7a915173f8b61cf7
+  check:
+    cmd: go test -count=1 -skip TestEvaluateSymlinksInPaths .
+    timeout_s: 900
+  notes: 'fix: honor if and ignore_error on task dependencies (#3156) | commit c4360e52d3 (2026-12-20)'
+- id: hono-conv-5436
+  type: convention
+  repo: hono
+  prompt: |
+    `serveStatic` with `precompressed: true` should understand quality values in the `Accept-Encoding` header.
+
+    At the moment it only works when the header is a plain list, such as `gzip, br, zstd`. Clients may also send a weight for each encoding:
+
+    ```
+    Accept-Encoding: br;q=0, zstd;q=1.0, gzip;q=0.5
+    ```
+
+    For a file that is available as `.br`, `.zst` and `.gz`, this request should get the `.zst` version, with `Content-Encoding: zstd` and `Vary: Accept-Encoding`.
+
+    An encoding with `q=0` is one that the client refuses, so it must never be used, even if that file exists. If no acceptable compressed version is available, send the normal file.
+
+    Nothing should change for headers without quality values. The same version as now should be chosen there, whatever the order in the header.
+  key:
+    helper: parseAccept
+    files:
+    - src/middleware/serve-static/index.ts
+  setup:
+    apply_tests_from: d54720da80134a180f5fe2dd98a7676cfc8f08b4
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/serve-static/index.test.ts
+    timeout_s: 900
+  notes: 'fix(serve-static): respect q-values in Accept-Encoding for precompressed files (#5436) | commit
+    d54720da80 (2026-10-16)'
+- id: beets-conv-7116
+  type: convention
+  repo: beets
+  prompt: |
+    The `web` plugin should be able to serve the files in the library, so that people can play their music and see their covers in the browser.
+
+    With `beet web` running:
+
+    - `GET /item/<id>/file` should return the audio file of that track with status 200.
+    - `GET /album/<id>/art` should return the cover image of that album with status 200.
+
+    Right now both answer with status 500 for files that are stored in the library's music folder, even though the files exist and beets itself has no trouble finding them. The server log ends with a `FileNotFoundError` for a path like `Some Artist/Some Album/track.mp3`, without the music folder in front. In the web interface, this means that pressing play does nothing and the cover stays empty.
+
+    This should work for every request and no matter how the web app is served, not only when it is started with `beet web`. Requests for a track or album that does not exist, or that has no file or cover, should be answered as they are now.
+  key:
+    helper: set_music_dir
+    # Library.music_dir_context does the same job and is also the project's own (used by the ipfs plugin).
+    helper_pattern: \b(set_music_dir|music_dir_context)\b
+    files:
+    - beetsplug/web/__init__.py
+  setup:
+    apply_tests_from: 8ddf5830ba9b116b21c586fedc13f29658385ca5
+  check:
+    cmd: uv run pytest -p no:cov -q test/plugins/test_web.py
+    timeout_s: 900
+  notes: Fix FileNotFoundError in web plugin with relative paths (#7116) | commit 8ddf5830ba (2026-11-08)

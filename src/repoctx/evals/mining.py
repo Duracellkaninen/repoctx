@@ -94,17 +94,15 @@ class GitError(RuntimeError):
 def classify_path(path: str) -> FileKind:
     p = PurePosixPath(path.replace("\\", "/"))
     name = p.name
-    if (
-        name in _LOCK_FILES
-        or _CHANGELOG_RE.match(name)
-        or p.suffix.lower() in _DOC_EXTS
-        or (len(p.parts) > 1 and p.parts[0] in _IGNORED_TOP_DIRS)
-    ):
+    if len(p.parts) > 1 and p.parts[0] in _IGNORED_TOP_DIRS:
+        return "ignored"
+    # Before the file name rules: tests need their data files, whatever those are called.
+    if any(part in _TEST_DIRS for part in p.parts[:-1]):
+        return "test"
+    if name in _LOCK_FILES or _CHANGELOG_RE.match(name) or p.suffix.lower() in _DOC_EXTS:
         return "ignored"
     posix = p.as_posix()
-    if any(r.search(posix) for r in _TEST_FILE_RES) or any(
-        part in _TEST_DIRS for part in p.parts[:-1]
-    ):
+    if any(r.search(posix) for r in _TEST_FILE_RES):
         return "test"
     return "source"
 

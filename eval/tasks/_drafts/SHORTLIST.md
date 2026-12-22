@@ -1,18 +1,18 @@
 # Task shortlist
 
-Every task below passed pre-flight (`repoctx eval preflight`): its hidden tests fail on the code before the change and pass on the real change. Drafts with checks filled in are in this folder. Only the prompts are left to write.
+Every task below passed pre-flight (`repoctx eval preflight`): its hidden tests fail on the code before the change and pass on the real change.
 
-★ = suggested for the model pilot (2 per repo; condition A only, Opus 5.5 vs Sonnet 5.5).
+**Picked:** the top 5 of each bug-fix table and all 7 convention tasks. They are now in `eval/tasks/`; this folder keeps the reserves.
 
-## Bug fixes: pick 15 of these 25 (about 5 per repo)
+## Bug fixes (25 candidates, 5 picked per repo)
 
 Ranked toward bugs where finding the right code is the hard part: the symptom shows up far from the cause, or the fix spans several files.
 
 ### task (`bugfix-task.yaml`)
 | Task | What the user sees | Fix | Why it's a good test |
 |---|---|---|---|
-| ★ [task-bf-3109](https://github.com/go-task/task/pull/3109) | `task --list --json` silently updates fingerprints, so the next real run skips work | 2 files | Symptom in a later run; cause in listing code |
-| ★ [task-bf-3155](https://github.com/go-task/task/pull/3155) | A secret variable is printed in plain text when it's overridden from the CLI | 2 files | Spans the compiler and the variable model |
+| [task-bf-3109](https://github.com/go-task/task/pull/3109) | `task --list --json` silently updates fingerprints, so the next real run skips work | 2 files | Symptom in a later run; cause in listing code |
+| [task-bf-3155](https://github.com/go-task/task/pull/3155) | A secret variable is printed in plain text when it's overridden from the CLI | 2 files | Spans the compiler and the variable model |
 | [task-bf-3070](https://github.com/go-task/task/pull/3070) | Interactive prompts don't offer the choices of an enum that comes from a variable ref | 1 file, 23 lines | Needs the prompt and variable code together |
 | [task-bf-3081](https://github.com/go-task/task/pull/3081) | An optional remote include breaks offline runs when it isn't cached | 1 file | Remote-taskfile reader, easy to look in the wrong place |
 | [task-bf-3112](https://github.com/go-task/task/pull/3112) | `--list --json` says tasks aren't up to date when Task runs from another directory (`-d`, a subdirectory) | 1 file | Path resolution, far from the listing code |
@@ -26,8 +26,8 @@ Left out: task-bf-3091 and task-bf-3108. Their tests call new or changed functio
 ### beets (`bugfix-beets.yaml`)
 | Task | What the user sees | Fix | Why it's a good test |
 |---|---|---|---|
-| ★ [beets-bf-7156](https://github.com/beetbox/beets/pull/7156) | Duplicate detection misses duplicates after applying a match | 1 file, 15 lines | Importer internals, not where a user would look |
-| ★ [beets-bf-6844](https://github.com/beetbox/beets/pull/6844) | Long colored lines in the UI get a word split or merged wrongly | 1 file, 21 lines | Text layout utility, far from the visible symptom |
+| [beets-bf-7156](https://github.com/beetbox/beets/pull/7156) | Duplicate detection misses duplicates after applying a match | 1 file, 15 lines | Importer internals, not where a user would look |
+| [beets-bf-6844](https://github.com/beetbox/beets/pull/6844) | Long colored lines in the UI get a word split or merged wrongly | 1 file, 21 lines | Text layout utility, far from the visible symptom |
 | [beets-bf-6846](https://github.com/beetbox/beets/pull/6846) | A path format with an empty `${}` inside a function call loses arguments | 1 file | Template engine |
 | [beets-bf-7076](https://github.com/beetbox/beets/pull/7076) | `beet update` stops entirely when one file can't be moved | 1 file, 21 lines | Command code plus error handling |
 | [beets-bf-7009](https://github.com/beetbox/beets/pull/7009) | An empty leading path field can put files outside the library directory | 5 lines | Path building in the library model |
@@ -41,8 +41,8 @@ Left out: beets-bf-6992 (its tests pass without the fix). beets #7116 became a c
 ### hono (`bugfix-hono.yaml`)
 | Task | What the user sees | Fix | Why it's a good test |
 |---|---|---|---|
-| ★ [hono-bf-5311](https://github.com/honojs/hono/pull/5311) | Accept and language negotiation picks an entry the client marked `q=0` | 2 files | Shared helper plus a middleware |
-| ★ [hono-bf-5423](https://github.com/honojs/hono/pull/5423) | A route with the same param name twice returns the wrong value | 1 file | Router internals |
+| [hono-bf-5311](https://github.com/honojs/hono/pull/5311) | Accept and language negotiation picks an entry the client marked `q=0` | 2 files | Shared helper plus a middleware |
+| [hono-bf-5423](https://github.com/honojs/hono/pull/5423) | A route with the same param name twice returns the wrong value | 1 file | Router internals |
 | [hono-bf-5590](https://github.com/honojs/hono/pull/5590) | A realm containing a backslash breaks the `WWW-Authenticate` header | 4 files | Must find every auth middleware |
 | [hono-bf-5366](https://github.com/honojs/hono/pull/5366) | The request content type is lost after reading the body twice | 1 file | Body caching in the request class |
 | [hono-bf-5380](https://github.com/honojs/hono/pull/5380) | Streaming Suspense and ErrorBoundary content breaks when it spans lines | 2 files | JSX streaming internals |
@@ -53,7 +53,7 @@ Left out: beets-bf-6992 (its tests pass without the fix). beets #7116 became a c
 
 Reserves: hono-bf-5514 (serve-static answers POST), hono-bf-5391, hono-bf-5377, hono-bf-5379, hono-bf-5363, hono-bf-5607. The last two are 2-line fixes.
 
-## Convention tasks: 7 of 10 found (`convention.yaml`)
+## Convention tasks: 7 (`convention.yaml`)
 Each comes from a real commit that reused an existing helper. The commit's tests check the behavior; the grader also checks that the agent's change calls the helper.
 
 | Task | The change | Helper the real change used |

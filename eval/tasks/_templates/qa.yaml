@@ -7,6 +7,8 @@ type: qa
 repo: beets
 prompt: |
   The question exactly as the agent should see it.
+
+  Answer from the code in this repository.
 key:
   files:                       # paths relative to the repo root
     - beets/importer/session.py
@@ -14,4 +16,6 @@ key:
     - ImportSession
   answer: |
     1-3 sentences: the answer you'd accept as fully correct.
+  must_mention:                # optional: the facts needed for a 1; some of them is a 0.5
+    - "First fact"
 notes: optional

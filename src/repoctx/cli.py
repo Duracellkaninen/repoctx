@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+import sys
 from collections import Counter
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -12,7 +15,7 @@ import typer
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig, load_config, load_repos
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
-from repoctx.evals import grading, mining, preflight, runner
+from repoctx.evals import grading, judge, mining, preflight, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
 
@@ -265,7 +268,7 @@ def eval_mine(
 TasksDirOpt = Annotated[Path, typer.Option("--tasks-dir", help="Folder with task YAML files.")]
 RunsDirOpt = Annotated[Path, typer.Option("--runs-dir", help="Where run records go.")]
 GradesOpt = Annotated[Path, typer.Option("--grades", help="Blind grades file.")]
-TASK_TARGETS = {"bugfix": 15, "qa": 25, "convention": 10}
+TASK_TARGETS = {"bugfix": 15, "qa": 25, "convention": 7}
 
 
 def _resolved_tasks(tasks_dir: Path, repos_file: Path | None) -> list[ResolvedTask]:
@@ -318,6 +321,8 @@ def _run_line(rec: dict) -> str:
         parts.append(f"{claude['tokens']['total']:,} tokens")
     if rec.get("error"):
         parts.append(rec["error"])
+    if rec.get("cleanup_error"):
+        parts.append("checkout not deleted")
     return ", ".join(parts)
 
 
@@ -362,10 +367,20 @@ def eval_run(
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
     planned = [(rt, n) for n in range(1, repeat + 1) for rt in selected]
+    if not force:
+        for rt, n in planned:
+            path = runner.record_path(runs_dir, cond, rt.id, n)
+            if other := runner.other_settings(path, ec):
+                typer.echo(
+                    f"{path} was made with {other}, not {ec.model} at {ec.effort} effort. "
+                    "Move the old runs away, or redo them with --force.",
+                    err=True,
+                )
+                raise typer.Exit(1)
     todo = [
         (rt, n)
         for rt, n in planned
-        if force or not runner.record_path(runs_dir, cond, rt.id, n).exists()
+        if force or not runner.is_done(runner.record_path(runs_dir, cond, rt.id, n))
     ]
     typer.echo(
         f"Condition {cond}: {len(planned)} runs planned, {len(planned) - len(todo)} already done, "
@@ -387,6 +402,13 @@ def eval_run(
             ec, rt, cond, n, runs_dir=runs_dir, mcp_dir=mcp_dir, version=version, keep=keep
         )
         typer.echo(_run_line(rec))
+        if rec["status"] == runner.INTERRUPTED:
+            typer.echo(
+                f"Stopped: this run was not saved, {len(todo) - i + 1} left. "
+                "Run the same command again to continue.",
+                err=True,
+            )
+            raise typer.Exit(2)
 
 
 @eval_app.command("preflight")
@@ -436,6 +458,74 @@ def eval_preflight(
         raise typer.Exit(1)
 
 
+@eval_app.command("judge")
+def eval_judge(
+    ctx: typer.Context,
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    runs_dir: RunsDirOpt = runner.RUNS_DIR,
+    grades_file: GradesOpt = grading.GRADES_PATH,
+    judgements_file: Annotated[
+        Path, typer.Option("--judgements", help="The judge's verdicts.")
+    ] = judge.JUDGEMENTS_PATH,
+    limit: Annotated[int | None, typer.Option(min=1, help="Judge at most this many.")] = None,
+    workers: Annotated[int, typer.Option(min=1, max=8, help="Sessions at the same time.")] = 4,
+) -> None:
+    """Let a separate Claude grade the QA answers, twice each and without knowing the condition."""
+    ec = _cfg(ctx).eval
+    try:
+        tasks = {t.id: t for t in load_tasks(tasks_dir)}
+    except TaskFileError as e:
+        for p in e.problems:
+            typer.echo(f"ERROR {p}", err=True)
+        raise typer.Exit(1) from None
+    done = judge.load_judgements(judgements_file)
+    todo = [
+        r
+        for r in grading.to_grade(runner.load_records(runs_dir), grading.load_grades(grades_file))
+        if r["task"] in tasks and judge.judgement_key(ec, r) not in done
+    ][:limit]
+    if not todo:
+        typer.echo("Nothing to judge.")
+        return
+    typer.echo(f"{len(todo)} answers, {judge.PASSES} verdicts each by {judge.grader_name(ec)}")
+    left, failed, cost = 0, None, 0.0
+    with ThreadPoolExecutor(workers) as pool:
+        jobs = [
+            (
+                r,
+                [
+                    pool.submit(judge.judge_once, ec, tasks[r["task"]], r)
+                    for _ in range(judge.PASSES)
+                ],
+            )
+            for r in todo
+        ]
+        for rec, futures in jobs:
+            try:
+                verdicts = [f.result() for f in futures]
+            except (judge.JudgeError, CancelledError) as e:
+                if failed is None:
+                    failed = str(e)
+                    pool.shutdown(wait=False, cancel_futures=True)
+                continue
+            entry = judge.save_judgement(ec, rec, verdicts, judgements_file)
+            cost += sum(v["cost_usd"] or 0 for v in verdicts)
+            score = entry["agreed_score"]
+            if score is None:
+                left += 1
+            else:
+                grading.save_grade(rec, score, grades_file, judge.grader_name(ec))
+            shown = " / ".join(f"{v['score']:g}" for v in verdicts)
+            doubt = ", doubts the key" if any(v["reference_doubt"] for v in verdicts) else ""
+            typer.echo(f"  {rec['task']}: {shown}{'' if score is not None else ' -> you'}{doubt}")
+    typer.echo(
+        f"Left for you (`repoctx eval grade`): {left}. Claude usage: ${cost:.2f} (API rates)"
+    )
+    if failed is not None:
+        typer.echo(f"Stopped: {failed}. Run the same command again to continue.", err=True)
+        raise typer.Exit(2)
+
+
 @eval_app.command("grade")
 def eval_grade(
     tasks_dir: TasksDirOpt = Path("eval/tasks"),
@@ -443,8 +533,17 @@ def eval_grade(
     grades_file: GradesOpt = grading.GRADES_PATH,
     seed: Annotated[str, typer.Option(help="Changes the shuffle order.")] = "",
     regrade: Annotated[bool, typer.Option(help="Show already graded answers again.")] = False,
+    check: Annotated[
+        int | None,
+        typer.Option(min=1, help="Spot-check this many randomly picked answers the judge graded."),
+    ] = None,
+    checks_file: Annotated[
+        Path, typer.Option("--checks", help="Your spot-check grades.")
+    ] = grading.CHECKS_PATH,
 ) -> None:
     """Blind-grade QA answers from all conditions: 0, 0.5 or 1."""
+    if isinstance(sys.stdout, io.TextIOWrapper):  # answers can have characters it can't encode
+        sys.stdout.reconfigure(errors="replace")
     try:
         tasks = {t.id: t for t in load_tasks(tasks_dir)}
     except TaskFileError as e:
@@ -452,7 +551,12 @@ def eval_grade(
             typer.echo(f"ERROR {p}", err=True)
         raise typer.Exit(1) from None
     records = runner.load_records(runs_dir)
-    todo = grading.to_grade(records, grading.load_grades(grades_file), seed, regrade)
+    grades = grading.load_grades(grades_file)
+    if check:
+        todo = grading.to_check(records, grades, grading.load_grades(checks_file), check)
+        grades_file = checks_file  # the judge's grades stay as they are
+    else:
+        todo = grading.to_grade(records, grades, seed, regrade)
     if not todo:
         typer.echo("Nothing to grade.")
         return
@@ -465,9 +569,11 @@ def eval_grade(
         typer.echo(f"\n=== Answer {i} of {len(todo)}  [blind id {grading.blind_id(rec, seed)}]")
         typer.echo(f"QUESTION ({t.repo}):\n{t.prompt.strip()}\n")
         typer.echo(f"KEY ANSWER:\n{(t.key.answer or '').strip()}")
+        if t.key.must_mention:
+            typer.echo("FULL MARKS NEED:\n" + "\n".join(f"- {m}" for m in t.key.must_mention))
         typer.echo(f"KEY FILES: {', '.join(t.key.files) or '-'}")
         typer.echo(f"KEY SYMBOLS: {', '.join(t.key.symbols) or '-'}\n")
-        typer.echo(f"--- AGENT ANSWER ---\n{(rec.get('answer') or '(no answer)').strip()}\n")
+        typer.echo(f"--- AGENT ANSWER ---\n{judge.blind_answer(rec)}\n")
         while (
             score := grading.parse_score(typer.prompt("Score [0 / 0.5 / 1, s=skip, q=quit]"))
         ) is None:
@@ -485,11 +591,16 @@ def eval_grade(
 def eval_report(
     runs_dir: RunsDirOpt = runner.RUNS_DIR,
     grades_file: GradesOpt = grading.GRADES_PATH,
+    checks_file: Annotated[
+        Path, typer.Option("--checks", help="Spot-check grades.")
+    ] = grading.CHECKS_PATH,
     out: Annotated[Path, typer.Option(help="Report path.")] = report_mod.REPORT_PATH,
 ) -> None:
     """Write eval/REPORT.md from the run records and grades."""
     records = runner.load_records(runs_dir)
-    path = report_mod.write_report(records, grading.load_grades(grades_file), out)
+    path = report_mod.write_report(
+        records, grading.load_grades(grades_file), out, grading.load_grades(checks_file)
+    )
     typer.echo(f"Wrote {path} ({len(records)} runs)")
 
 

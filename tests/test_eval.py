@@ -1,7 +1,8 @@
 import json
+import os
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -9,8 +10,8 @@ import yaml
 from typer.testing import CliRunner
 
 from repoctx.cli import app
-from repoctx.config import load_repos
-from repoctx.evals import grading, report, runner
+from repoctx.config import EvalConfig, load_repos
+from repoctx.evals import grading, judge, report, runner
 from repoctx.evals.tasks import Task, TaskFileError, load_tasks, resolve_task, validate_all
 from repoctx.privacy import AGENTS, PrivacyError, RepoRegistry
 
@@ -84,7 +85,12 @@ def proj(tmp_path):
             "type": "qa",
             "repo": "calc",
             "prompt": "QUESTION: where is addition implemented?",
-            "key": {"files": ["calc.py"], "symbols": ["add"], "answer": "In calc.add."},
+            "key": {
+                "files": ["calc.py"],
+                "symbols": ["add"],
+                "answer": "In calc.add.",
+                "must_mention": ["the add function"],
+            },
         },
         {
             "id": "calc-conv-01",
@@ -195,7 +201,7 @@ def test_cli_validate(proj):
     result = cli.invoke(app, ["eval", "validate"])
     assert result.exit_code == 0, result.output
     assert "3 tasks OK" in result.output
-    assert "1/15" in result.output and "1/25" in result.output and "1/10" in result.output
+    assert "1/15" in result.output and "1/25" in result.output and "1/7" in result.output
     write_tasks([{**proj.tasks[1], "id": "calc-qa-09", "repo": "hidden"}], "extra.yaml")
     bad = cli.invoke(app, ["eval", "validate"])
     assert bad.exit_code == 1
@@ -230,14 +236,15 @@ def test_eval_run_end_to_end(proj, monkeypatch):
     assert bf["hidden_tests"] == ["tests/test_add.py"]
     assert (bf["checkout"], bf["fix"], bf["cutoff"]) == (proj.c1, proj.fix, proj.c0)
     assert bf["claude"]["tokens"]["total"] == 1350
-    assert bf["claude"]["models"] == ["claude-opus-5-5"]
+    assert bf["claude"]["models"] == ["claude-sonnet-5"]
     assert bf["claude"]["tool_calls"] == 1
     assert bf["claude"]["num_turns"] == 3
     argv = bf["settings"]["argv"]
     assert "<prompt>" in argv
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--max-turns") + 1] == "50"
-    assert argv[argv.index("--model") + 1] == "claude-opus-5-5"
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5"
+    assert argv[argv.index("--effort") + 1] == "medium"
     assert "WebFetch" in argv[argv.index("--disallowedTools") + 1]
     assert "a + b" in Path("eval/runs/A/calc-bf-01.r1.patch").read_text(encoding="utf-8")
     assert Path("eval/runs/A/calc-bf-01.r1.transcript.jsonl").exists()
@@ -289,6 +296,142 @@ def test_eval_run_timeout(proj, monkeypatch):
     assert rec["claude"]["timed_out"] is True
 
 
+@pytest.mark.parametrize(
+    ("mode", "reason"),
+    [("limit", "hit your session limit [limit resets 20"), ("crash", "ended without a result")],
+)
+def test_eval_run_stops_when_interrupted_and_resumes(proj, monkeypatch, mode, reason):
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", mode)
+    result = cli.invoke(app, ["eval", "run", "--cond", "A"])
+    assert result.exit_code == 2, result.output
+    assert reason in result.output and "3 left" in result.output
+    assert "[2/3]" not in result.output  # the other tasks weren't started
+    assert runner.load_records() == []
+
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "auto")
+    again = cli.invoke(app, ["eval", "run", "--cond", "A"])
+    assert "0 already done, 3 to run" in again.output
+    assert [r["status"] for r in runner.load_records()] == ["ok"] * 3
+
+
+def test_eval_run_keeps_the_record_when_cleanup_fails(proj, monkeypatch):
+    real = runner._rmtree
+
+    def locked(path, *args):
+        if path.exists():
+            raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(runner, "_rmtree", locked)
+    result = cli.invoke(app, ["eval", "run", "--cond", "A", "--task", "calc-qa-01"])
+    assert result.exit_code == 0, result.output
+    assert "checkout not deleted" in result.output
+    [rec] = runner.load_records()
+    assert rec["status"] == "ok" and "Access is denied" in rec["cleanup_error"]
+    real(proj.tmp / "work" / "runs")
+
+
+@pytest.fixture
+def judged(proj, monkeypatch):
+    """Runs the QA task, then returns a function that runs the judge with the given scores."""
+    assert cli.invoke(app, ["eval", "run", "--cond", "A", "--type", "qa"]).exit_code == 0
+    log = proj.tmp / "judge.log"
+    monkeypatch.setenv("FAKE_JUDGE_LOG", str(log))
+
+    def run(scores: str):
+        monkeypatch.setenv("FAKE_JUDGE", scores)
+        return cli.invoke(app, ["eval", "judge", "--workers", "1"])
+
+    run.log = log
+    return run
+
+
+def test_judge_grades_when_both_verdicts_agree(judged):
+    out = judged("1,1")
+    assert out.exit_code == 0, out.output
+    [grade] = grading.load_grades().values()
+    assert (grade["score"], grade["grader"]) == (1.0, "claude-opus-5-6 (medium)")
+    calls = [json.loads(ln) for ln in judged.log.read_text(encoding="utf-8").splitlines()]
+    assert len(calls) == 2
+    argv = calls[0]["argv"]
+    assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv
+    assert "the add function" in calls[0]["prompt"] and "It is the `add`" in calls[0]["prompt"]
+    assert "Nothing to judge." in judged("1,1").output
+
+    assert cli.invoke(app, ["eval", "report"]).exit_code == 0
+    assert "No person has checked" in Path("eval/REPORT.md").read_text(encoding="utf-8")
+
+    # A person's check doesn't see or change the judge's grade.
+    check = cli.invoke(app, ["eval", "grade", "--check", "5"], input="0.5\n")
+    assert "claude-opus" not in check.output and "Graded 1; 0 left." in check.output
+    assert grading.load_grades() == {"A/calc-qa-01/r1": grade}
+    assert "Nothing to grade." in cli.invoke(app, ["eval", "grade", "--check", "5"]).output
+    assert cli.invoke(app, ["eval", "report"]).exit_code == 0
+    text = Path("eval/REPORT.md").read_text(encoding="utf-8")
+    assert "graded by: claude-opus-5-6 (medium) 1. A person checked 1" in text
+    assert "same score on 0 (the judge scored +0.50 on average)" in text
+    assert "No person has checked" not in text
+
+
+@pytest.mark.parametrize("scores", ["1,0", "0.5,0.5"])  # they differ / no fact met, but not 0
+def test_judge_leaves_unclear_answers_to_a_person(judged, scores):
+    out = judged(scores)
+    assert out.exit_code == 0, out.output
+    assert "-> you" in out.output and grading.load_grades() == {}
+    assert "Nothing to judge." in judged("1,1").output  # not asked again until they agree
+    assert "Graded 1; 0 left." in cli.invoke(app, ["eval", "grade"], input="1\n").output
+    [grade] = grading.load_grades().values()
+    assert grade["grader"] == "human"
+
+
+def test_judge_stops_at_a_usage_limit_and_resumes(judged):
+    out = judged("1,limit")
+    assert out.exit_code == 2 and "session limit" in out.output
+    assert grading.load_grades() == {}
+    assert judged("1").exit_code == 0
+    assert len(grading.load_grades()) == 1
+
+
+def test_blind_answer_hides_the_condition():
+    a = r"See C:\t\repoctx-eval\runs\C\calc-qa-01.r1\src\a.py and `/c/runs/D/x.r1/b.py:3`, runs/A."
+    assert judge.blind_answer({"answer": a}) == r"See src\a.py and `b.py:3`, runs/A."
+
+
+def test_agent_env_uses_the_projects_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "system")
+    ec = EvalConfig(work_dir=tmp_path / "work", path_prepend=["tools"])
+    plain = runner.agent_env(ec, tmp_path)
+    assert "VIRTUAL_ENV" not in plain or plain["VIRTUAL_ENV"] != str(tmp_path / ".venv")
+    assert plain["NPM_CONFIG_YES"] == "false"
+    assert Path(plain["NPM_CONFIG_CACHE"]) == tmp_path / "work" / "npm-cache"
+
+    scripts = tmp_path / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+    scripts.mkdir(parents=True)
+    env = runner.agent_env(ec, tmp_path)
+    assert env["PATH"].split(os.pathsep) == [str(scripts), "tools", "system"]
+    assert env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
+    assert str(scripts) not in ec.env()["PATH"]  # setup and checks are unchanged
+
+
+def test_eval_run_refuses_to_mix_models(proj):
+    run = ["eval", "run", "--cond", "A", "--task", "calc-qa-01"]
+    assert cli.invoke(app, run).exit_code == 0
+    write_config(proj.tmp, model="claude-opus-5-6")
+    mixed = cli.invoke(app, run)
+    assert mixed.exit_code == 1
+    assert "claude-sonnet-5 at medium effort" in mixed.output
+    assert cli.invoke(app, [*run, "--force"]).exit_code == 0
+    [rec] = runner.load_records()
+    assert rec["settings"]["model"] == "claude-opus-5-6"
+
+
+def test_eval_run_out_of_turns_is_an_attempt(proj, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "max_turns")
+    result = cli.invoke(app, ["eval", "run", "--cond", "A", "--task", "calc-bf-01"])
+    assert result.exit_code == 0, result.output
+    [rec] = runner.load_records()
+    assert (rec["status"], rec["passed"]) == ("agent_error", False)
+
+
 def test_eval_run_dry_run_and_errors(proj):
     dry = cli.invoke(app, ["eval", "run", "--cond", "A", "--dry-run", "--type", "qa"])
     assert dry.exit_code == 0, dry.output
@@ -326,12 +469,33 @@ def test_grading_store_and_blind_order(tmp_path):
     ]  # fmt: skip
 
 
+@pytest.mark.parametrize(
+    ("answer", "hit"),
+    [
+        ("See `task.go:265`.", True),
+        ("See ./task.go", True),
+        ("[task.go](C:\\work\\run\\task.go)", True),
+        ("In /c/work/run/task.go.", True),
+        ("In cmd/task/task.go and errors_task.go", False),
+        ("In task.gohtml", False),
+        ("In internal/hash/hash.go", True),
+        ("In C:/work/run/internal/hash/hash.go:18", True),
+        ("In other_internal/hash/hash.go", False),
+    ],
+)
+def test_file_hit_needs_the_whole_path(answer, hit):
+    key = SimpleNamespace(files=["task.go", "internal/hash/hash.go"], symbols=[])
+    rt = SimpleNamespace(task=SimpleNamespace(key=key))
+    assert runner.qa_scores(rt, answer, PurePosixPath("C:/work/run"))["file_hit"] is hit
+
+
 def test_cli_grade_and_report(proj):
     assert cli.invoke(app, ["eval", "run", "--cond", "A"]).exit_code == 0
     graded = cli.invoke(app, ["eval", "grade"], input="maybe\n0.5\n")
     assert graded.exit_code == 0, graded.output
     assert "QUESTION (calc)" in graded.output
     assert "Please type" in graded.output
+    assert "FULL MARKS NEED:\n- the add function" in graded.output
     assert "Graded 1; 0 left." in graded.output
     assert " A " not in graded.output.split("QUESTION")[1]  # condition not shown
 
@@ -339,7 +503,7 @@ def test_cli_grade_and_report(proj):
     assert out.exit_code == 0, out.output
     text = Path("eval/REPORT.md").read_text(encoding="utf-8")
     assert "| A | 3 | 100% (1/1) | 50% (0.5/1 graded) | 100% (1/1) | 100% (1/1) |" in text
-    assert "9.9.9 (Fake Code)" in text and "claude-opus-5-5" in text
+    assert "9.9.9 (Fake Code)" in text and "claude-sonnet-5" in text and "effort: medium" in text
 
     Path("eval/REPORT.md").write_text(
         text.replace(report.NOTES_END, "My note.\n" + report.NOTES_END), encoding="utf-8"
@@ -387,6 +551,15 @@ def test_eval_env_prepends_path(monkeypatch, tmp_path):
     assert Path(second) == Path.home() / "bin"
     assert rest == "orig"
     assert EvalConfig().env()["PATH"] == "orig"
+
+
+def test_eval_env_drops_inherited_effort(monkeypatch):
+    from repoctx.config import EvalConfig
+
+    monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
+    monkeypatch.setenv("CLAUDE_CODE_EFFORT_LEVEL", "max")
+    env = EvalConfig().env()
+    assert "CLAUDE_EFFORT" not in env and "CLAUDE_CODE_EFFORT_LEVEL" not in env
 
 
 def _set_setup(proj, setup):

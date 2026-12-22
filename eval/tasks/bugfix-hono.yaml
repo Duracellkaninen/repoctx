@@ -1,0 +1,214 @@
+# Bug-fix tasks for hono.
+# The agent sees only `prompt`. Prompts were drafted by a model that had the original issue and
+# the tests but not the fix, then checked against the pre-fix code and reviewed by a person.
+tasks:
+- id: hono-bf-5311
+  type: bugfix
+  repo: hono
+  prompt: |
+    In an `Accept` or `Accept-Language` header, `q=0` means "do not send me this". Hono treats it as a normal match.
+
+    ```ts
+    app.get('/', (c) =>
+      c.text(
+        accepts(c, {
+          header: 'Accept',
+          supports: ['application/json'],
+          default: 'text/html',
+        })
+      )
+    )
+
+    const res = await app.request('/', {
+      headers: { Accept: 'application/json;q=0' },
+    })
+    await res.text() // 'application/json', expected 'text/html'
+    ```
+
+    The default should also be returned for `text/html;q=0.5, application/json;q=0`, where the only supported type is the one that is ruled out, and for a wildcard such as `application/*;q=0`.
+
+    The `languageDetector` middleware has the same problem. With `supportedLanguages: ['fr', 'en']`, `fallbackLanguage: 'en'` and `order: ['header']`, the header `fr;q=0` gives `fr` instead of `en`. The same goes for `fr;q=0,de;q=0.8`.
+
+    A language with `q=0` should be treated as if it was not in the header at all. If there are more sources in `order`, such as `['header', 'querystring']`, detection should move on to the next one, so `/?lang=ja` still gives `ja` when that language is supported.
+  key:
+    files:
+    - src/helper/accepts/accepts.ts
+    - src/middleware/language/language.ts
+  setup:
+    apply_tests_from: f147de5ea1eeadd4b4851ab075999673e140a303
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/helper/accepts/accepts.test.ts src/middleware/language/index.test.ts
+    timeout_s: 900
+  notes: 'fix(accepts, language): skip accept entries with quality 0 when matching (#5311) | fix f147de5ea1
+    (2026-09-12)'
+- id: hono-bf-5423
+  type: bugfix
+  repo: hono
+  prompt: |
+    The value of a path parameter changes when I add a route that has nothing to do with it.
+
+    ```ts
+    const a = new Hono()
+    a.get('/:id/:id/x', (c) => c.text(c.req.param('id')))
+    await (await a.request('/123/456/x')).text() // '123'
+
+    const b = new Hono()
+    b.get('/:id/:id/x', (c) => c.text(c.req.param('id')))
+    b.get('/a', (c) => c.text('a'))
+    await (await b.request('/123/456/x')).text() // '456'
+    ```
+
+    The route and the request are the same in both apps. The only difference is the extra `/a` route, which is never called.
+
+    When a name is used more than once in a path, I expect to get the first value, always. That is `123` here. For `/:id/:id/:id` and `/1/2/3` it should be `1`. It should also hold when one of the parameters has a pattern: `/:id/:id{[0-9]+}` with `/abc/123` should give `abc`.
+
+    This should not depend on which router ends up handling the request, as long as that router accepts paths with repeated names. Which router Hono picks for an app (what `getRouterName` shows) should stay the same as now.
+  key:
+    files:
+    - src/router/trie-router/node.ts
+  setup:
+    apply_tests_from: 08807ce12aa3aa27c8c5adf63e677bbab6bceda9
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/hono.test.ts src/router/linear-router/router.test.ts
+      src/router/pattern-router/router.test.ts src/router/reg-exp-router/prepared-router.test.ts src/router/reg-exp-router/router.test.ts
+      src/router/smart-router/router.test.ts src/router/trie-router/router.test.ts src/router/trie-router/node.test.ts
+    timeout_s: 900
+  notes: 'fix(trie-router): keep first value for duplicate path params (#5422) (#5423) | fix 08807ce12a
+    (2026-10-16)'
+- id: hono-bf-5590
+  type: bugfix
+  repo: hono
+  prompt: |
+    A `realm` with a backslash in it gives an invalid `WWW-Authenticate` header.
+
+    ```ts
+    app.use('/admin/*', basicAuth({
+      username: 'user',
+      password: 'pass',
+      realm: 'my "api"\\', // my "api"\
+    }))
+    ```
+
+    A request without credentials gets a 401, as it should, but with this header:
+
+    ```
+    WWW-Authenticate: Basic realm="my \"api\"\"
+    ```
+
+    Clients cannot read it, because the quoted value never ends. I expected backslashes to be escaped as well as double quotes, as in any quoted header value:
+
+    ```
+    WWW-Authenticate: Basic realm="my \"api\"\\"
+    ```
+
+    The realm should be handled the same way in `bearerAuth` and `jwt`. So `bearerAuth` with the same realm should send `Bearer realm="my \"api\"\\"`, and `jwt` with the realm `my\api\` should send a header that starts with `Bearer realm="my\\api\\"`, followed by the same `error` and `error_description` parts as now.
+
+    A realm without these characters should look the same as before.
+  key:
+    files:
+    - src/middleware/basic-auth/index.ts
+    - src/middleware/bearer-auth/index.ts
+    - src/middleware/jwk/jwk.ts
+    - src/middleware/jwt/jwt.ts
+  setup:
+    apply_tests_from: ed1d5f72135ccf7e09c17d64dc4af7588dd3e491
+  check:
+    cmd: pnpm exec vitest --run --coverage.enabled=false src/middleware/basic-auth/index.test.ts src/middleware/bearer-auth/index.test.ts
+      src/middleware/jwt/index.test.ts
+    timeout_s: 900
+  notes: 'fix(auth): escape backslashes in the WWW-Authenticate realm (#5590) | fix ed1d5f7213 (2026-10-28)'
+- id: hono-bf-5366
+  type: bugfix
+  repo: hono
+  prompt: |
+    `c.req.formData()` throws if I have already read the body in another way.
+
+    I need the raw body first to verify a signature, and after that I want to read the form fields:
+
+    ```ts
+    const app = new Hono()
+
+    app.post('/', async (c) => {
+      const raw = await c.req.text()
+      const form = await c.req.formData() // throws
+      return c.json({ foo: form.get('foo') })
+    })
+
+    await app.request('/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'foo=bar',
+    })
+    ```
+
+    ```
+    TypeError: Content-Type was not one of "multipart/form-data" or "application/x-www-form-urlencoded".
+    ```
+
+    The request does have the right content type, and without the `text()` call it works.
+
+    I expected `formData()` to return the same form no matter whether I called `text()`, `arrayBuffer()`, `bytes()` or `blob()` before it. This should work for `multipart/form-data` requests too. Reading the body several times in the other formats should keep returning the same content as it does now.
+  key:
+    files:
+    - src/request.ts
+  setup:
+    apply_tests_from: edd138ee3049749190de3dcd7e32d7bcbf224e41
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/request.test.ts
+    timeout_s: 900
+  notes: 'fix(request): keep the request media type when reusing a cached body (#5366) | fix edd138ee30
+    (2026-09-12)'
+- id: hono-bf-5380
+  type: bugfix
+  repo: hono
+  prompt: |
+    `streamSSE` sends a broken event when the data is JSX with a `Suspense` whose fallback has more than one line.
+
+    ```tsx
+    const Message = async () => <div>Hello</div>
+
+    app.get('/sse', (c) =>
+      streamSSE(c, async (stream) => {
+        await stream.writeSSE({
+          data: (
+            <Suspense fallback={<div>{'Loading...\nPlease wait'}</div>}>
+              <Message />
+            </Suspense>
+          ),
+        })
+      })
+    )
+    ```
+
+    I expected one event with only the finished content, which is what I get when the fallback is a single line:
+
+    ```
+    data: <div>Hello</div>
+    ```
+
+    With the two-line fallback I get this instead:
+
+    ```
+    data: <template id="H:1"></template><div>Loading...
+    data: Please wait</div><!--/$-->
+    ```
+
+    No part of a fallback should end up in the event, and there should be exactly one event per `writeSSE` call. If the finished content itself has several lines, each line should get its own `data: ` prefix, as usual:
+
+    ```
+    data: <div>Async
+    data: Hello</div>
+    ```
+
+    This should also work with several `Suspense` elements next to each other, with a `Suspense` inside another one, and with a `Suspense` inside an `ErrorBoundary`.
+  key:
+    files:
+    - src/jsx/components.ts
+    - src/jsx/streaming.ts
+  setup:
+    apply_tests_from: cb5bea3614e6591e8ab933ef9a38ce7addf1d09a
+  check:
+    cmd: npx vitest --run --coverage.enabled=false src/helper/streaming/sse.test.tsx
+    timeout_s: 900
+  notes: 'fix(jsx): replace Suspense and ErrorBoundary content across newlines (#5380) | fix cb5bea3614
+    (2026-09-20)'

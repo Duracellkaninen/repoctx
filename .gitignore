@@ -26,3 +26,6 @@ eval/preflight/
 
 # Never inside the project, but just in case
 .repoctx/
+
+# Local drafting material (upstream issue text and test diffs)
+eval/briefs/

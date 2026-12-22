@@ -1,0 +1,145 @@
+# Bug-fix tasks for beets.
+# The agent sees only `prompt`. Prompts were drafted by a model that had the original issue and
+# the tests but not the fix, then checked against the pre-fix code and reviewed by a person.
+tasks:
+- id: beets-bf-7156
+  type: bugfix
+  repo: beets
+  prompt: |
+    Duplicate detection does not work on import when I use MusicBrainz IDs as the duplicate keys.
+
+    ```yaml
+    import:
+      duplicate_keys:
+        album: mb_albumid
+        item: mb_trackid
+    ```
+
+    What I did: I imported an album and accepted the MusicBrainz match. Then I imported another copy of the same release and accepted the same match again.
+
+    What I expected: beets tells me that the album is already in the library, because the release ID is the same.
+
+    What happened: beets says nothing about the copy I already have. If my library contains some other album that has no MusicBrainz ID, it reports that one as the duplicate, even though the two have nothing to do with each other.
+
+    Importing single tracks with `mb_trackid` as the key goes wrong in the same way.
+
+    The ID should be enough for a match, even if the album name, artist or title in my library is different from the one in the new match. One exception, which should stay as it is: if the chosen album match has no artist, beets does not check that album for duplicates at all.
+  key:
+    files:
+    - beets/importer/tasks.py
+  setup:
+    apply_tests_from: 9501e0857f9513f855fa46f5c580017b7f04d632
+  check:
+    cmd: uv run pytest -p no:cov -q --deselect test/test_importer.py::TestImportFormat test/test_importer.py
+    timeout_s: 900
+  notes: 'importer: use library field names for duplicate detection of applied matches (#7156) | fix 9501e0857f
+    (2026-11-15)'
+- id: beets-bf-6844
+  type: bugfix
+  repo: beets
+  prompt: |
+    When I import music, beets shows the old and new value of a changed field next to each other and highlights the characters that differ. If one word has two separate highlighted parts, that word gets broken up in the middle.
+
+    For example, if a title changes from `extraordinary` to `extraAordinBary`, the `A` and the `B` are highlighted, and the word is shown as if it were two:
+
+    ```
+    extraAordin Bary
+    ```
+
+    There is no space in the actual title, so it looks like beets wants to add one. I noticed it with long values that are wrapped over several lines, but the word itself had plenty of room on its line.
+
+    A word should stay in one piece, with no space or line break added inside it, however many parts of it are highlighted. The only reason to break a word should be that it is too long for the available width. The highlighting itself should stay as it is.
+  key:
+    files:
+    - beets/util/layout.py
+  setup:
+    apply_tests_from: 6ce30baa45fce46afedbbdcafed989862adf758a
+  check:
+    cmd: uv run pytest -p no:cov -q test/util/test_layout.py
+    timeout_s: 900
+  notes: 'fix(util): split_into_lines merges a word split across 2+ colored spans (#6844) | fix 6ce30baa45
+    (2026-09-29)'
+- id: beets-bf-6846
+  type: bugfix
+  repo: beets
+  prompt: |
+    An empty `${}` inside a template function call breaks the call.
+
+    Outside a function, `${}` is not a valid field, so beets leaves it in the text as it is. `a ${} b` comes out as `a ${} b`, which is fine.
+
+    Inside a function argument it goes wrong:
+
+    ```sh
+    beet ls -f '%upper{a${}b}'
+    ```
+
+    I expected `A${}B`, that is, the function gets the whole text `a${}b`. Instead I get `A${b}`.
+
+    The same should work when there are more arguments. In `%if{a${}b,baz}`, the first argument should be `a${}b` and the second should be `baz`. Today it prints an error about a missing argument, followed by `b,baz}`.
+
+    I ran into this through a typo in a long path format, and it took me a while to find because the result looked so strange.
+  key:
+    files:
+    - beets/util/functemplate.py
+  setup:
+    apply_tests_from: c67944a3215a7bd6f533b62bc7d8da438fa710bb
+  check:
+    cmd: uv run pytest -p no:cov -q test/util/test_functemplate.py
+    timeout_s: 900
+  notes: 'fix(functemplate): empty ${} inside a call argument truncates the argument list (#6846) | fix
+    c67944a321 (2026-11-14)'
+- id: beets-bf-7076
+  type: bugfix
+  repo: beets
+  prompt: |
+    `beet update` stops completely when it cannot move one of my files.
+
+    I changed the album tag on a number of files with another program and ran `beet update -m` so that beets would pick up the changes and move the files. For one album the move was not possible. The first time it was a missing `cover.jpg`, another time there was a file with the same name as the new album folder. Both times beets crashed with a traceback, and everything after that album was left without an update.
+
+    I expected beets to report the problem and carry on with the rest of the library:
+
+    - If an album cannot be moved, log an error that contains `error moving album`.
+    - If a track that does not belong to an album cannot be moved, log an error that contains `error moving`.
+    - All other albums and tracks are updated and moved as usual.
+    - Files that could not be moved stay where they are, and the library still points to them.
+    - A single track that could not be moved also keeps its old tags in the library, so that the next `beet update` tries it again.
+  key:
+    files:
+    - beets/ui/commands/update.py
+  setup:
+    apply_tests_from: 4442a420b4f80d10a35ac642a72d3fb61c699a95
+  check:
+    cmd: uv run pytest -p no:cov -q test/ui/commands/test_update.py
+    timeout_s: 900
+  notes: 'update: continue when an item or album can''t be moved (#2419) (#7076) | fix 4442a420b4 (2026-10-21)'
+- id: beets-bf-7009
+  type: bugfix
+  repo: beets
+  prompt: |
+    beets tried to write a file to the root of my disk because one of its tags was empty.
+
+    My config:
+
+    ```yaml
+    directory: /home/user/Music
+    import:
+      copy: yes
+    paths:
+      default: $album/$title
+    replace:
+      ':': '-'
+    ```
+
+    I imported a folder as-is with one track in it, which has the title `three` but no album. I expected it to end up inside my music folder. Instead beets wanted to copy it to `/three.mp3`, and the import stopped with a "Permission denied" error. If I had been running it with more rights, the file would have ended up outside my library without me noticing.
+
+    Whatever the tags or my settings look like, files should always be placed under `directory`. When the first part of the path format turns out empty, that folder level should just be left out, so in this case the file should go to `/home/user/Music/three.mp3`.
+  key:
+    files:
+    - beets/library/models.py
+  setup:
+    apply_tests_from: 38669c880417b7733116245ee1c355e5c2c66038
+  check:
+    cmd: uv run pytest -p no:cov -q test/test_library.py
+    timeout_s: 900
+  notes: 'fix(library): don''t let an empty leading path field escape the base directory (#7009) | fix
+    38669c8804 (2026-09-13)'
