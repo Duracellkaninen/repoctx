@@ -20,8 +20,18 @@ modal:                              # billed on top of the GPU (preemptible list
   memory_price_per_gib_hour: 0.00799
 
 wiki:
-  model_id: Qwen/Qwen3.6-27B-FP8    # UNVERIFIED: confirm the exact HF repo ID in Phase 4
-  fallback_model_id: Qwen/Qwen4-35B-A3B   # UNVERIFIED
+  # claude: through your Claude plan; refused for private repos.
+  # modal: an open model on a rented GPU (the settings from model_id on), also for private repos.
+  writer: claude
+  claude_model: claude-sonnet-5-6
+  claude_effort: medium
+  claude_usd_per_mtok_in: 2.00      # API prices (checked 2026-12-23), only used for the estimate
+  claude_usd_per_mtok_out: 10.00
+  claude_max_usd: 10.00             # a build stops above this usage; its answers stay saved
+  # An alternative that also fits an L40S: Qwen/Qwen3.6-35B-A3B-FP8 at revision
+  # c653bba46dfa06e9658dcc0b0dc87fe4685f14a2 (faster, but not tried yet).
+  model_id: Qwen/Qwen3.6-27B-FP8
+  revision: a56219b8202864dc6d3e565be5ff1eea01f54cb4
   gpu: L40S
   max_model_len: 32768
   temperature: 0.2
@@ -36,9 +46,9 @@ embed:
   revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
   where: local                      # local | modal: where code is embedded (queries always local)
   batch_size: 16                    # local only
-  query_instruction: >-              # put before each query, as the model expects
-    Given a question or a bug report about a codebase, retrieve the source code that is needed to
-    answer it or fix it
+  # Goes in front of each query, in the format on the model's card.
+  query_prompt: "Instruct: Given a question or a bug report about a codebase, retrieve the source\
+    \ code that is needed to answer it or fix it\nQuery:"
 
 search:
   mode: auto                        # auto | bm25 | dense | hybrid. auto = hybrid in repos with

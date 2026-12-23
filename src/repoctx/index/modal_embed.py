@@ -22,7 +22,7 @@ STARTUP_TIMEOUT_S = 600
 EXPECTED_STARTUP_S = 120  # container start and loading the model (the first run downloads it)
 EXPECTED_CHARS_PER_S = 12_000  # deliberately low
 MAX_TEXTS = 128
-MAX_CHARS = 100_000
+MAX_CHARS = 40_000  # leaves room for models of up to about 4B parameters
 WEIGHTS_DIR = "/weights"
 
 app = modal.App("repoctx-embed")

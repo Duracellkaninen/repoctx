@@ -126,7 +126,6 @@ class QueryEncoder:
 
         if self._model is None:
             self._model = encoder.load_model(self.cfg.model_id, self.cfg.revision, "cpu")
-        # The format the model was trained with (see its model card).
-        prompt = f"Instruct: {self.cfg.query_instruction}\nQuery:{query}"
+        prompt = self.cfg.query_prompt + query
         [(_, [vector])] = encoder.encode(self._model, [prompt], max_texts=1, max_chars=1)
         return vector

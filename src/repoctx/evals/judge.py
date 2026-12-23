@@ -9,20 +9,19 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from repoctx import headless
 from repoctx.config import EvalConfig
 from repoctx.evals.grading import SCORES, answer_hash, run_key
 from repoctx.evals.tasks import Task
+from repoctx.headless import ClaudeError as JudgeError
 
 JUDGEMENTS_PATH = Path("eval/judgements.jsonl")
 PASSES = 2
 PROMPT_VERSION = 1  # raise it when SYSTEM or judge_prompt changes: old verdicts then don't count
-TIMEOUT_S = 300
 
 SYSTEM = """\
 You grade answers to questions about the code of a software project. You get the question, a \
@@ -72,10 +71,6 @@ SCHEMA: dict[str, Any] = {
 _RUN_DIR_RE = re.compile(r"[^\s`'\"()\[\]<>]*[\\/]runs[\\/][A-D][\\/][^\\/\s]+[\\/]")
 
 
-class JudgeError(RuntimeError):
-    """The judge couldn't run (usage limit, sign-in, network) or gave no usable verdict."""
-
-
 def blind_answer(record: dict[str, Any]) -> str:
     return _RUN_DIR_RE.sub("", (record.get("answer") or "").strip()) or "(no answer)"
 
@@ -96,55 +91,11 @@ def grader_name(ec: EvalConfig) -> str:
     return f"{ec.judge_model} ({ec.judge_effort})"
 
 
-def claude_argv(ec: EvalConfig, system: str, schema: dict[str, Any]) -> list[str]:
-    return [
-        *ec.claude_cmd,
-        "-p",
-        "--output-format",
-        "json",
-        "--model",
-        ec.judge_model,
-        "--effort",
-        ec.judge_effort,
-        "--system-prompt",
-        system,
-        "--json-schema",
-        json.dumps(schema),
-        "--tools",
-        "",
-        "--strict-mcp-config",
-        "--setting-sources",
-        "project,local",
-        "--no-session-persistence",
-    ]
-
-
 def ask(
     ec: EvalConfig, system: str, schema: dict[str, Any], prompt: str, what: str
 ) -> dict[str, Any]:
-    """Ask a fresh Claude session without tools, in an empty folder. Returns the parsed result."""
-    with tempfile.TemporaryDirectory(prefix="repoctx-judge-", ignore_cleanup_errors=True) as cwd:
-        try:
-            proc = subprocess.run(
-                claude_argv(ec, system, schema),
-                cwd=cwd,
-                env=ec.env(),
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=TIMEOUT_S,
-            )
-        except subprocess.TimeoutExpired:
-            raise JudgeError(f"no answer on {what} within {TIMEOUT_S}s") from None
-    try:
-        result = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        raise JudgeError(f"no result: {(proc.stderr or proc.stdout).strip()[-300:]}") from None
-    if result.get("is_error"):
-        raise JudgeError(str(result.get("result") or result.get("subtype"))[:300])
-    return result
+    args = headless.argv(ec, ec.judge_model, ec.judge_effort, system, schema)
+    return headless.ask(ec, args, prompt, what)
 
 
 def judge_once(ec: EvalConfig, task: Task, record: dict[str, Any]) -> dict[str, Any]:

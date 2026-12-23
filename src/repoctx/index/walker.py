@@ -173,6 +173,24 @@ class Source:
                 seen.add(path)
                 yield mode, oid, 0, path
 
+    def paths(self) -> list[str]:
+        """Every tracked file, also those that aren't indexed."""
+        return [path for *_, path in self._tracked()]
+
+    def read_text(self, path: str) -> str | None:
+        """A single tracked file, or None if it's a link, missing, too large or not text."""
+        found = [t for t in self._tracked() if t[3] == path and t[0].startswith("100")]
+        if not found:
+            return None
+        if self.at_commit:
+            data = git(self.repo, "cat-file", "blob", found[0][1])
+        else:
+            p = self.repo / path
+            if p.is_symlink() or not p.is_file():
+                return None
+            data = p.read_bytes()
+        return None if len(data) > MAX_BYTES or b"\0" in data else data.decode("utf-8", "replace")
+
     def read(self, entries: list[Entry]) -> Iterator[tuple[Entry, bytes]]:
         if not self.at_commit:
             for e in entries:

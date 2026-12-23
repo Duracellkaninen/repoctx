@@ -61,14 +61,26 @@ class ThroughputAssumptions(_Strict):
 
 
 class WikiConfig(_Strict):
-    # UNVERIFIED until Phase 4: confirm exact Hugging Face repo IDs.
+    # claude: through your Claude plan, shareable repos only. modal: an open model on a rented GPU.
+    writer: Literal["claude", "modal"] = "claude"
+    claude_model: str = "claude-sonnet-5-6"
+    claude_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    claude_usd_per_mtok_in: Annotated[float, Field(ge=0)] = 2.0  # API prices, for the estimate
+    claude_usd_per_mtok_out: Annotated[float, Field(ge=0)] = 10.0
+    claude_max_usd: Annotated[float, Field(gt=0)] = 10.0  # a build stops above this
     model_id: str = "Qwen/Qwen3.6-27B-FP8"
-    fallback_model_id: str = "Qwen/Qwen4-35B-A3B"
+    revision: str = "a56219b8202864dc6d3e565be5ff1eea01f54cb4"
     gpu: str = "L40S"
     max_model_len: int = 32768
     temperature: float = 0.2
     max_tokens_per_summary: int = 400
     throughput_assumptions: ThroughputAssumptions = ThroughputAssumptions()
+
+    @property
+    def written_by(self) -> str:
+        if self.writer == "claude":
+            return f"{self.claude_model} ({self.claude_effort})"
+        return f"{self.model_id}@{self.revision}"
 
 
 class EmbedConfig(_Strict):
@@ -76,9 +88,9 @@ class EmbedConfig(_Strict):
     revision: str = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"  # pinned, so vectors stay comparable
     where: Literal["local", "modal"] = "local"  # where chunks are embedded; queries always locally
     batch_size: Annotated[int, Field(gt=0)] = 16  # local only
-    query_instruction: str = (
-        "Given a question or a bug report about a codebase, retrieve the source code that is "
-        "needed to answer it or fix it"
+    query_prompt: str = (  # goes in front of each query; the format is on the model's card
+        "Instruct: Given a question or a bug report about a codebase, retrieve the source code "
+        "that is needed to answer it or fix it\nQuery:"
     )
 
 

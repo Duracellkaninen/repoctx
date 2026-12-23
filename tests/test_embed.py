@@ -1,3 +1,4 @@
+import json
 import math
 import re
 import struct
@@ -95,8 +96,22 @@ def test_batches_group_similar_lengths_and_stay_within_the_limits():
     assert encoder.batches([], max_texts=2, max_chars=100) == []
 
 
+def test_a_half_downloaded_model_is_not_used(tmp_path, monkeypatch):
+    constants = pytest.importorskip("huggingface_hub.constants")
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path))
+    folder = tmp_path / "models--org--model" / "snapshots" / "abc"
+    assert not encoder.downloaded("org/model", "abc")
+    folder.mkdir(parents=True)
+    parts = [{"path": "", "type": "Transformer"}, {"path": "1_Pooling", "type": "x.Pooling"}]
+    (folder / "modules.json").write_text(json.dumps([*parts, {"path": "2", "type": "Normalize"}]))
+    assert not encoder.downloaded("org/model", "abc")
+    (folder / "1_Pooling").mkdir()
+    (folder / "1_Pooling" / "config.json").write_text("{}")
+    assert encoder.downloaded("org/model", "abc")
+
+
 def test_queries_get_the_instruction_the_model_expects(model):
-    encode = embed.QueryEncoder(EmbedConfig(query_instruction="Find code"))
+    encode = embed.QueryEncoder(EmbedConfig(query_prompt="Instruct: Find code\nQuery:"))
     assert encode("where is the vault?") == vector_of("vault")
     assert model.seen == ["Instruct: Find code\nQuery:where is the vault?"]
 

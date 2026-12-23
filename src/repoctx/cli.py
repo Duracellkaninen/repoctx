@@ -7,9 +7,10 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import CancelledError, ThreadPoolExecutor
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -21,10 +22,17 @@ from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
 from repoctx.index import embed, encoder, store, walker
 from repoctx.search import hybrid
+from repoctx.wiki import build as wiki_build
+from repoctx.wiki import plan as wiki_plan
+from repoctx.wiki import render as wiki_render
+from repoctx.wiki import source as wiki_source
+from repoctx.wiki.prompts import PROMPT_VERSION, Prompt
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help=__doc__)
 costs_app = typer.Typer(help="Cloud spend from ~/.repoctx/costs.jsonl.")
 app.add_typer(costs_app, name="costs")
+wiki_app = typer.Typer(no_args_is_help=True, help="Summaries of a repo, written by a model.")
+app.add_typer(wiki_app, name="wiki")
 
 ConfigOpt = Annotated[
     Path | None, typer.Option("--config", help="Path to config.yaml (default: ./config.yaml).")
@@ -274,6 +282,225 @@ def _embed_on_modal(
     last = [j for j in ledger.jobs() if j.job == est.job][-1]  # others may run at the same time
     typer.echo(f"Logged job {last.job_id}: {last.seconds}s, ~${last.counted_usd:.4f}")
     return True
+
+
+@wiki_app.command("build")
+def wiki_build_cmd(
+    ctx: typer.Context,
+    repo: Annotated[str, typer.Argument(help="Repo name from repos.yaml.")],
+    at: Annotated[str | None, typer.Option("--at", help="Describe this commit.")] = None,
+    only: Annotated[
+        str | None, typer.Option("--only", help="Describe just the code under this folder.")
+    ] = None,
+    writer: Annotated[
+        str | None, typer.Option("--writer", help="claude or modal (default: wiki.writer).")
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show the amount of work and the cost.")
+    ] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Write the wiki: overview, conventions, internal API, a page per package, AGENTS.md draft.
+
+    Answers are saved as they come in, so an interrupted build continues where it stopped.
+    """
+    cfg = _cfg(ctx)
+    try:
+        r = load_repos(repos_file).get(repo)
+    except KeyError:
+        typer.echo(f"no repo named {repo!r} in repos.yaml", err=True)
+        raise typer.Exit(1) from None
+    try:
+        _build_wiki(cfg, r, at, only, writer, dry_run, yes)
+    except KeyboardInterrupt:
+        typer.echo("Stopped. The answers so far are saved; run it again to continue.", err=True)
+        raise typer.Exit(130) from None
+    except (BudgetExceeded, privacy.PrivacyError) as e:
+        typer.echo(f"Refused: {e}", err=True)
+        raise typer.Exit(2) from None
+    except typer.Exit:
+        raise
+    except Exception as e:
+        # A private repo's error could quote its paths or code.
+        detail = type(e).__name__ if privacy.is_private(r) else f"{type(e).__name__}: {e}"
+        typer.echo(f"{r.name}: building the wiki failed ({detail}).", err=True)
+        raise typer.Exit(1) from None
+
+
+def _build_wiki(
+    cfg: Config,
+    repo: RepoConfig,
+    at: str | None,
+    only: str | None,
+    writer: str | None,
+    dry_run: bool,
+    yes: bool,
+) -> None:
+    # Claude is refused for private repos, so there the other writer is the usual one.
+    usual = "modal" if privacy.is_private(repo) else cfg.wiki.writer
+    if writer:
+        if writer not in ("claude", "modal"):
+            raise typer.BadParameter("--writer is claude or modal")
+        cfg = cfg.model_copy(update={"wiki": cfg.wiki.model_copy(update={"writer": writer})})
+    if cfg.wiki.writer == "claude" and privacy.is_private(repo):  # before its code is read
+        raise privacy.PrivacyError(
+            f"{repo.name} is private, so Claude can't write its wiki. Use --writer modal."
+        )
+    commit = walker.resolve_commit(repo.path, at) if at else None
+    index = store.index_path(repo, cfg.data_dir, commit)
+    store.build_index(repo, index, commit=commit, full=False)
+    source = walker.Source(repo.path, repo.languages, commit)
+    with store.open_index(index) as con:
+        view = wiki_source.load_view(repo.name, source, con)
+    if only:
+        view = view.only(only)
+    count = wiki_plan.load_counter(cfg.wiki)
+    builder = wiki_build.Builder(view, cfg.wiki, count)
+    typer.echo(
+        f"{repo.name} at {view.commit[:12]}: {len(builder.sources)} source files"
+        f" in {len(builder.packages)} packages"
+    )
+    if not builder.sources:
+        typer.echo("Nothing to describe.", err=True)
+        raise typer.Exit(1)
+    answers = wiki_build.Answers(index.with_name("wiki-answers.sqlite"), cfg.wiki)
+    planner = wiki_plan.Planner(count, answers, cfg.wiki.throughput_assumptions)
+    wiki = builder.build(planner)
+    for n, x in enumerate(planner.rounds, 1):
+        time = f", ~{x.seconds:.0f}s" if cfg.wiki.writer == "modal" else ""
+        typer.echo(
+            f"  round {n}: {x.prompts} prompts, {x.tokens_in:,} tokens in, up to {x.tokens_out:,}"
+            f" out{time}" + (f" ({x.saved} answers saved earlier)" if x.saved else "")
+        )
+    measured = None
+    if planner.calls:
+        write = _write_with_claude if cfg.wiki.writer == "claude" else _write_on_modal
+        done = write(cfg, repo, builder, answers, planner, dry_run, yes)
+        if done is None:
+            return
+        wiki, measured = done
+    elif dry_run:
+        typer.echo("Everything was answered before, so building it costs nothing.")
+        return
+    docs = wiki_render.documents(wiki, cfg.wiki.written_by.partition("@")[0])
+    variant = cfg.wiki.writer if cfg.wiki.writer != usual else None
+    folder = wiki_render.wiki_dir(repo, cfg.data_dir, commit, only, variant)
+    info = {
+        "commit": view.commit,
+        "only": only,
+        "model": cfg.wiki.written_by,
+        "prompt_version": PROMPT_VERSION,
+        "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "measured": measured,
+    }
+    wiki_render.write(folder, docs, info)
+    t = wiki_render.total(docs)
+    typer.echo(
+        f"{repo.name}: {len(docs)} pages in {folder}\n"
+        f"  {t.ratio:.1%} of {t.checked} names and paths found ({t.in_code} in code,"
+        f" {t.in_text} as text, {len(t.unverified)} not found)"
+    )
+    c = wiki.results.get("conventions")
+    if c:
+        typer.echo(f"  conventions: {c.claims - c.uncited} of {c.claims} have a valid source line")
+
+
+Written = tuple[wiki_build.Wiki, dict[str, Any]]  # the wiki and what was measured
+
+
+def _write_with_claude(
+    cfg: Config,
+    repo: RepoConfig,
+    builder: wiki_build.Builder,
+    answers: wiki_build.Answers,
+    planner: wiki_plan.Planner,
+    dry_run: bool,
+    yes: bool,
+) -> Written | None:
+    from repoctx.wiki import claude_job
+
+    w = cfg.wiki
+    usd = claude_job.estimate(w, planner.rounds)
+    typer.echo(
+        f"Estimate: {sum(r.prompts for r in planner.rounds)} sessions with {w.written_by}, about"
+        f" ${usd:.2f} of Claude usage at API rates. Stops above ${w.claude_max_usd:.2f}."
+    )
+    if usd > w.claude_max_usd:
+        raise BudgetExceeded(f"${usd:.2f} is over wiki.claude_max_usd (${w.claude_max_usd:.2f})")
+    if dry_run:
+        typer.echo("Dry run: nothing started.")
+        return None
+    if not yes and not typer.confirm("Send this repo's code to Claude and start?"):
+        raise typer.Exit(1)
+    measured = claude_job.Measured()
+    try:
+        wiki = builder.build(claude_job.writer(repo, cfg.eval, w, answers, measured))
+    finally:
+        typer.echo(
+            f"Claude usage: ${measured.usd:.2f} (API rates), {measured.tokens_in:,} tokens in,"
+            f" {measured.tokens_out:,} out, {measured.seconds:.0f}s"
+        )
+    return wiki, asdict(measured)
+
+
+def _write_on_modal(
+    cfg: Config,
+    repo: RepoConfig,
+    builder: wiki_build.Builder,
+    answers: wiki_build.Answers,
+    planner: wiki_plan.Planner,
+    dry_run: bool,
+    yes: bool,
+) -> Written | None:
+    from repoctx.wiki import modal_job
+
+    most = modal_job.STARTUP_TIMEOUT_S + planner.calls * (planner.timeout + modal_job.IDLE_S)
+    est = estimate_job(
+        cfg,
+        job=f"wiki:{privacy.repo_log_label(repo)}",
+        gpu=cfg.wiki.gpu,
+        expected_seconds=planner.seconds,
+        max_seconds=max(most, planner.seconds),
+        cpu_cores=modal_job.CPU_CORES,
+        memory_gib=modal_job.MEMORY_MIB / 1024,
+    )
+    typer.echo(f"Estimate: {est.describe()}")
+
+    def job() -> tuple[wiki_build.Wiki, modal_job.Measured]:
+        with modal_job.session(cfg.wiki, planner.timeout, planner.calls) as (ask, measured):
+
+            def generate(prompts: list[Prompt]) -> dict[str, str]:
+                out = answers.get(prompts)
+                todo = [p for p in prompts if p.id not in out]
+                for call in wiki_plan.calls(todo, planner.count, planner.t):
+                    answered = list(zip(call, ask(call), strict=True))
+                    answers.put(answered)
+                    out |= {p.id: text for p, text in answered}
+                return out
+
+            return builder.build(generate), measured
+
+    if dry_run:
+        run_guarded(cfg, est, job, dry_run=True)
+        typer.echo("Dry run: within budget, nothing started, nothing logged.")
+        return None
+    if privacy.is_private(repo):
+        typer.echo("This sends code from a PRIVATE repo to Modal. It isn't stored there.")
+    if not yes and not typer.confirm("Start the job?"):
+        raise typer.Exit(1)
+    ledger = CostLedger(cfg.costs_path)
+    done = run_guarded(cfg, est, job, ledger=ledger)
+    assert done  # only a dry run returns nothing
+    wiki, measured = done
+    last = [j for j in ledger.jobs() if j.job == est.job][-1]
+    typer.echo(f"Logged job {last.job_id}: {last.seconds}s, ~${last.counted_usd:.4f}")
+    typer.echo(
+        f"Measured: {measured.load_seconds:.0f}s to load the model, {measured.seconds:.0f}s for"
+        f" {measured.tokens_in:,} tokens in and {measured.tokens_out:,} out"
+        f" ({measured.cut_off} answers cut off)"
+    )
+    return wiki, asdict(measured)
 
 
 ModeOpt = Annotated[
@@ -961,7 +1188,6 @@ def eval_report(
 # ---------------------------------------------------------------- later phases
 
 _LATER = {
-    "wiki": 4,
     "serve": 5,
 }
 
