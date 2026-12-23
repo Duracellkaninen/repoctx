@@ -18,6 +18,10 @@ REPORT_PATH = Path("eval/REPORT.md")
 NOTES_START = "<!-- NOTES:START (kept when the report is regenerated) -->"
 NOTES_END = "<!-- NOTES:END -->"
 
+# An MCP call that takes longer than this is waiting for something to load. Once loaded, no call
+# took longer in a test on the three eval repos: at most 0.5 s for repoctx and 2.8 s for Serena.
+LOADED_CALL_S = 3.0
+
 
 @dataclass
 class Rate:
@@ -45,6 +49,8 @@ class CondStats:
     convention: Rate = field(default_factory=Rate)
     tokens: list[int] = field(default_factory=list)
     wall: list[float] = field(default_factory=list)
+    loading: list[float] = field(default_factory=list)
+    unloaded: list[float] = field(default_factory=list)  # wall time without the loading
     turns: list[int] = field(default_factory=list)
     cost_usd: float = 0.0
     cost_runs: int = 0
@@ -52,6 +58,23 @@ class CondStats:
 
 def _median(values: list[float] | list[int], fmt: str = "{:,.0f}") -> str:
     return fmt.format(statistics.median(values)) if values else "–"
+
+
+def loading_seconds(record: dict[str, Any]) -> float:
+    """How long a run waited for programs and models to load, measured the same way for every
+    condition: the start of Claude Code and its MCP servers (its own clock starts after that),
+    plus the part of each MCP call over `LOADED_CALL_S`. Calls at the same time count once."""
+    claude = record.get("claude") or {}
+    total = 0.0
+    if claude.get("duration_ms") is not None:  # a run that timed out doesn't have it
+        total = max(0.0, record["wall_seconds"] - claude["duration_ms"] / 1000)
+    done = 0.0
+    for w in sorted(claude.get("mcp_waits") or [], key=lambda w: w["at"]):
+        start, end = max(done, w["at"] + LOADED_CALL_S), w["at"] + w["seconds"]
+        if end > start:
+            total += end - start
+            done = end
+    return total
 
 
 def summarize(
@@ -68,6 +91,8 @@ def summarize(
             s.tokens.append(tok)
         if r.get("wall_seconds") is not None:
             s.wall.append(r["wall_seconds"])
+            s.loading.append(loading_seconds(r))
+            s.unloaded.append(r["wall_seconds"] - s.loading[-1])
         if claude.get("num_turns") is not None:
             s.turns.append(claude["num_turns"])
         if claude.get("total_cost_usd") is not None:
@@ -176,8 +201,9 @@ def render(
             "## Results by condition",
             "",
             "| Cond | Runs | Bug-fix pass@1 | QA accuracy | QA file-hit | Convention pass "
-            "| Median tokens | Median wall (s) | Median turns | Claude cost (reported) |",
-            "|---|---|---|---|---|---|---|---|---|---|",
+            "| Median tokens | Median wall (s) | Loading (s) | Median wall without loading (s) "
+            "| Median turns | Claude cost (reported) |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for c in conds:
             s = by_cond[c]
@@ -185,16 +211,29 @@ def render(
             if s.qa_ungraded:
                 qa += f", {s.qa_ungraded} ungraded"
             cost = f"${s.cost_usd:.2f}" if s.cost_runs else "–"
+            loading = "–"
+            if s.loading:
+                loading = f"{statistics.median(s.loading):.1f} (max {max(s.loading):.0f})"
             lines.append(
                 f"| {c} | {s.runs} | {s.bugfix.fmt()} | {qa} | {s.qa_file_hit.fmt()} "
                 f"| {s.convention.fmt()} | {_median(s.tokens)} | {_median(s.wall, '{:.0f}')} "
+                f"| {loading} | {_median(s.unloaded, '{:.0f}')} "
                 f"| {_median(s.turns, '{:.0f}')} | {cost} |"
             )
         status = "; ".join(
             f"{c}: " + ", ".join(f"{k} {v}" for k, v in sorted(by_cond[c].status.items()))
             for c in conds
         )
-        lines += ["", f"Run status: {status}", ""]
+        lines += [
+            "",
+            f"Run status: {status}",
+            "",
+            "Loading is the median (and longest) time a run waited for programs and models "
+            "to load: until Claude Code and its MCP servers were up, plus the part of each "
+            f"MCP call over {LOADED_CALL_S:g} seconds (once loaded, their calls are faster). "
+            "Every run starts them again; in daily use that happens once per session.",
+            "",
+        ]
         repos = sorted({repo for _, repo, _ in by_repo})
         lines += [
             "## By repo",

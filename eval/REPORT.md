@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-22 23:56 UTC by `repoctx eval report`. Numbers are exactly as measured.
+Generated 2026-12-23 13:00 UTC by `repoctx eval report`. Numbers are exactly as measured.
 
 - Runs: 47 · conditions: A · repeats: 1
 - Claude Code: 2.1.353 (Claude Code) · models: claude-sonnet-5 · effort: medium
@@ -8,11 +8,13 @@ Generated 2026-12-22 23:56 UTC by `repoctx eval report`. Numbers are exactly as 
 
 ## Results by condition
 
-| Cond | Runs | Bug-fix pass@1 | QA accuracy | QA file-hit | Convention pass | Median tokens | Median wall (s) | Median turns | Claude cost (reported) |
-|---|---|---|---|---|---|---|---|---|---|
-| A | 47 | 87% (13/15) | 88% (22/25 graded) | 96% (24/25) | 100% (7/7) | 574,086 | 51 | 12 | $19.97 |
+| Cond | Runs | Bug-fix pass@1 | QA accuracy | QA file-hit | Convention pass | Median tokens | Median wall (s) | Loading (s) | Median wall without loading (s) | Median turns | Claude cost (reported) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A | 47 | 87% (13/15) | 88% (22/25 graded) | 96% (24/25) | 100% (7/7) | 574,086 | 51 | 0.7 (max 1) | 50 | 12 | $19.97 |
 
 Run status: A: agent_error 7, ok 40
+
+Loading is the median (and longest) time a run waited for programs and models to load: until Claude Code and its MCP servers were up, plus the part of each MCP call over 3 seconds (once loaded, their calls are faster). Every run starts them again; in daily use that happens once per session.
 
 ## By repo
 

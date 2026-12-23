@@ -61,7 +61,7 @@ Put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one proje
 
 - **Which repo:** if you work inside an indexed repo (or a git worktree of it), the tools use that one. Elsewhere, search covers all repos.
 - **Settings:** the server uses the `config.yaml` next to the `repos.yaml` you pass.
-- **The first search is slow** in a repo with embeddings: about 15 seconds, while the model loads. It then takes about 2.5 GB of memory until the session ends. To avoid both, set `search: {mode: bm25}` in `config.yaml`; search then only matches words.
+- **The first search is slow** in a repo with embeddings: usually 10 to 20 seconds, sometimes a minute, while the model loads. It then takes about 2.5 GB of memory until the session ends. To avoid both, set `search: {mode: bm25}` in `config.yaml`; search then only matches words.
 - **Age:** the index and wiki describe the code at the moment you made them. The tools tell the agent so, and which commit that was.
 
 ## Private repos

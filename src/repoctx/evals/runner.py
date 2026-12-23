@@ -364,6 +364,35 @@ def mcp_status(path: Path) -> dict[str, str]:
     return {}
 
 
+def mcp_waits(path: Path) -> list[dict[str, Any]]:
+    """Each finished call of an MCP tool: when it began, in seconds after the agent's first
+    message, and how long the agent waited for the answer."""
+    first: datetime | None = None
+    begun: dict[str, tuple[str, datetime]] = {}
+    waits = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            obj = json.loads(line)
+            at = datetime.fromisoformat(obj["timestamp"])
+            content = obj["message"]["content"]
+        except (ValueError, KeyError, TypeError):  # not a message, or cut off
+            continue
+        first = first or at
+        for c in content if isinstance(content, list) else []:
+            if c.get("type") == "tool_use" and c["name"].startswith("mcp__"):
+                begun[c["id"]] = (c["name"], at)
+            elif c.get("type") == "tool_result" and c.get("tool_use_id") in begun:
+                name, start = begun.pop(c["tool_use_id"])
+                waits.append(
+                    {
+                        "tool": name,
+                        "at": round((start - first).total_seconds(), 2),
+                        "seconds": round((at - start).total_seconds(), 2),
+                    }
+                )
+    return waits
+
+
 def rate_limits(path: Path) -> list[dict[str, Any]]:
     """The `rate_limit_event` infos in a transcript, latest first."""
     infos = []
@@ -593,6 +622,7 @@ def run_task(
             "permission_denials": len((result or {}).get("permission_denials") or []),
             "tokens": token_summary(result),
             "mcp_servers": (servers := mcp_status(transcript)),
+            "mcp_waits": mcp_waits(transcript),
         }
         reason = interruption(transcript, result, timed_out)
         # A run without the condition's tools would count as that condition, but measure another.

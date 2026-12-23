@@ -571,6 +571,7 @@ def test_condition_c_serves_the_repo_at_its_cutoff(proj, cond_c):
     assert result.exit_code == 0, result.output
     [rec] = runner.load_records()
     assert rec["passed"] is True and rec["claude"]["mcp_servers"] == {"repoctx": "connected"}
+    assert rec["claude"]["mcp_waits"] == []
     seen = json.loads(cond_c.read_text(encoding="utf-8"))
     server = seen["servers"]["repoctx"]
     assert server["command"] == sys.executable
@@ -602,6 +603,36 @@ def test_a_run_without_its_mcp_server_does_not_count(proj, cond_c, monkeypatch):
     assert runner.load_records() == []
 
 
+def test_waits_for_mcp_calls_are_read_from_the_transcript(tmp_path):
+    def event(kind: str, second: float, *content: dict) -> str:
+        at = f"2026-01-02T03:04:{second:06.3f}Z"
+        return json.dumps({"type": kind, "timestamp": at, "message": {"content": list(content)}})
+
+    def call(name: str, id_: str) -> dict:
+        return {"type": "tool_use", "name": name, "id": id_, "input": {}}
+
+    def answer(id_: str) -> dict:
+        return {"type": "tool_result", "tool_use_id": id_, "content": "x"}
+
+    path = tmp_path / "t.jsonl"
+    lines = [
+        '{"type": "system", "subtype": "init"}',
+        event("assistant", 5, {"type": "text", "text": "hm"}),
+        event("assistant", 7, call("mcp__repoctx__search_code", "a"), call("Read", "b")),
+        event("assistant", 8, call("mcp__serena__find_symbol", "c")),
+        event("user", 9.5, answer("b"), answer("c")),
+        event("user", 20.25, answer("a")),
+        json.dumps({"type": "user", "timestamp": "2026-01-02T03:05:00Z", "message": "text"}),
+        event("assistant", 30, call("mcp__repoctx__read_chunk", "never answered")),
+        '{"type": "assist',
+    ]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    assert runner.mcp_waits(path) == [
+        {"tool": "mcp__serena__find_symbol", "at": 3.0, "seconds": 1.5},
+        {"tool": "mcp__repoctx__search_code", "at": 2.0, "seconds": 13.25},
+    ]
+
+
 def test_condition_a_is_unchanged_by_the_mcp_support(proj, monkeypatch):
     template = runner.mcp_config_path("A")
     assert runner.fill_mcp_config(template, proj.tmp / "x.json", {}) == template
@@ -618,6 +649,36 @@ def test_condition_a_is_unchanged_by_the_mcp_support(proj, monkeypatch):
 def _qa_record(cond: str, answer: str, task_id: str = "calc-qa-01") -> dict:
     return {"task": task_id, "type": "qa", "repo": "calc", "condition": cond, "repeat": 1,
             "answer": answer, "status": "ok", "qa": {"file_hit": True}}  # fmt: skip
+
+
+def _timed(wall: float, duration_ms: int | None, *waits: tuple[float, float]) -> dict:
+    calls = [{"tool": "mcp__x__y", "at": at, "seconds": s} for at, s in waits]
+    return {**_qa_record("C", "x"), "wall_seconds": wall,
+            "claude": {"duration_ms": duration_ms, "mcp_waits": calls}}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("record", "seconds"),
+    [
+        (_timed(10, 9000), 1),  # only the start
+        (_timed(10, 9000, (1, 2.9), (5, 3)), 1),  # a loaded server's own work isn't loading
+        (_timed(50, 48000, (1, 23)), 2 + 20),
+        (_timed(50, 48000, (1, 23), (30, 5)), 2 + 20 + 2),
+        (_timed(50, 48000, (1, 23), (2, 10), (3, 22)), 2 + 21),  # calls at the same time
+        (_timed(50, None, (1, 23)), 20),  # timed out: no result from Claude Code
+        ({**_timed(10, 9500), "claude": {"duration_ms": 9500}}, 0.5),  # an older record
+    ],
+)
+def test_loading_time(record, seconds):
+    assert report.loading_seconds(record) == pytest.approx(seconds)
+
+
+def test_report_shows_loading_separately():
+    text = report.render([_timed(50, 48000, (1, 23)), _timed(30, 29000), _timed(90, 88500)], {}, "")
+    header, _, row = [line for line in text.splitlines() if line.startswith("|")][:3]
+    cells = dict(zip(header.split(" | "), row.split(" | "), strict=True))
+    assert cells["Median wall (s)"] == "50" and cells["Loading (s)"] == "1.5 (max 22)"
+    assert cells["Median wall without loading (s)"] == "29"
 
 
 def test_grading_store_and_blind_order(tmp_path):
