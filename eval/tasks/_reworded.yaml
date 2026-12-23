@@ -1,0 +1,492 @@
+# The questions in other words, without exact names (`repoctx eval reword`).
+# Written by a separate Claude that saw only the question. Used by
+# `repoctx eval retrieval --reworded`, never by `eval run`.
+beets-qa-01:
+- I added my own mood field to my songs in beets. When I list the happy ones and ask for no more than
+  5 results, I only get a single song, even though dozens match. I haven't changed the default sort
+  order. Why is that?
+- Why does beets show me just one track when I ask it to list songs whose mood is happy, limited to
+  five? Mood is a custom field I made up myself, there are dozens of matching songs, and the sorting
+  is whatever beets does by default.
+- In my beets library there are dozens of songs with the mood set to happy, mood being an extra field
+  I created on my own. With sorting left at the default, I tried listing them with the output capped
+  at 5, and only one song came up instead of five. What's the reason?
+beets-qa-02:
+- I'm importing a two-disc album in beets where each disc has its own folder. The two folders sit
+  side by side, there's no album folder holding them, and other albums are right there next to them.
+  If I choose the option to scan the directory again, which folder does beets actually re-read, and
+  how does it keep the other albums from getting mixed in?
+- Say I have disc 1 and disc 2 of an album in separate neighbouring folders, not wrapped in a folder
+  for the album, and the same place also contains other albums. When beets asks me what to do during
+  the import and I tell it to rescan the directory, what folder gets read again? And how come the
+  unrelated albums don't get pulled in too?
+- How does beets avoid picking up neighbouring albums when I ask for a rescan partway through an import?
+  My case is an album split over two disc folders that are next to each other, with no parent folder
+  just for that album and other albums alongside. I'd also like to know which folder it goes back
+  and reads in that situation.
+beets-qa-03:
+- I have beets set up so that when I import something I already own, it replaces my existing copies
+  only where the new ones are better. It seems to put the new tags on the incoming songs before comparing
+  them with what's in my library, and then puts them on again later. Why does it have to do that first
+  round, and what happens if none of the incoming songs turn out to be better?
+- When beets is told to handle duplicates by keeping whichever version of each song is better, why
+  does it need to apply the new tags to the songs being imported before checking them against the
+  library copies, given that it applies those tags a second time further on? And if not a single one
+  of the new songs beats what I already have, what does it do then?
+- Question about importing duplicates in beets, with it configured to upgrade the songs I already
+  have if the new ones are better. The incoming songs get their new tags before the comparison with
+  my library's copies, and the same tags get applied again afterwards. What is the earlier pass needed
+  for? Also, how does the import end up if every incoming song is no better than the one I've got?
+beets-qa-04:
+- I'm linking beets to my Plex account from the command line and my internet cuts out partway through.
+  What happens if it goes down right at the beginning, when beets is asking plex.tv for a sign-in
+  code? And what happens if it goes down later, when beets is waiting for me to approve the sign-in
+  in my browser?
+- 'What does beets do if the connection is lost while I''m signing it in to Plex? I''d like to know
+  about two cases: the network fails at the very start, as it requests a sign-in code from plex.tv,
+  or it fails afterwards, while it''s sitting there waiting for me to okay the login in the browser.'
+- Suppose my network drops while I'm going through the Plex login in beets. How does it react if that's
+  during the very first step, where it gets a code from plex.tv to sign in with, compared with during
+  the later wait for me to confirm the login in a browser window?
+beets-qa-05:
+- I have it set up so songs get converted automatically while they're being imported. After a song
+  has been converted but before it ends up in its final spot in my library, where does the converted
+  file live? How does it get from there into the library, and what cleans up whatever is left behind?
+- When automatic conversion on import is turned on, where is the new file kept between the moment
+  the conversion finishes and the moment it lands in its permanent place in the library? I'd also
+  like to know how it's moved over and who is responsible for deleting the leftovers.
+- 'Say I import a song and it gets converted to another format on the fly, because I''ve switched
+  on the option to do that automatically. Can you trace what happens to the converted copy: where
+  it sits before it reaches its final library location, by what means it gets there, and which part
+  gets rid of anything that remains afterwards?'
+beets-qa-06:
+- I've got the corrupt file checking turned on so it runs while I'm importing music. It's set to stop
+  the import if a file has errors, but to carry on if there are only warnings. For one of my MP3s,
+  the MP3 checker runs through fine and only comes back with warnings. Will the import keep going
+  or stop, and why?
+- Does an import stop or go ahead when the external tool that validates MP3s completes normally but
+  has nothing except warnings to say about one track? I have files checked for damage at import time,
+  with errors meaning give up and warnings meaning keep going. Please explain the reason too.
+- Say I'm importing an MP3 and the bad-file check is set to happen as part of the import. I told it
+  to quit on errors and proceed on warnings. The MP3 checking program exits without any problem of
+  its own and lists just warnings for that file. What happens to the import, does it proceed or get
+  called off, and what's the reason?
+beets-qa-07:
+- When I import music and lyrics get fetched along the way, it looks like the lyrics feature on its
+  own only stores them in the database. So how do they get into the tags of the actual music files,
+  and what happens to the lyrics if I choose to import an album as-is?
+- I understand that fetching lyrics during an import just puts them in the library database, at least
+  as far as the lyrics part itself is concerned. What is it that gets them written into the song files'
+  tags? And if I tell the importer to keep an album the way it is, what becomes of the lyrics then?
+- How do lyrics that are downloaded while importing end up embedded in my audio files' metadata, given
+  that the lyrics add-on only saves them to the database itself? I'd also like to know what happens
+  to those lyrics when I pick the option to import an album as is.
+beets-qa-08:
+- When the lyrics plugin looks a song up on LRCLIB and finds an entry whose length matches, but the
+  entry has no lyrics in it and isn't flagged as instrumental, what happens next? And what would be
+  different if it had been flagged as instrumental?
+- Say I'm playing a song and the lyrics plugin searches LRCLIB for it. It gets back a result with
+  the correct duration, except the lyrics are empty and nothing says the track is an instrumental.
+  What does the plugin do from there? How does that compare to the same result being marked as an
+  instrumental?
+- How does the lyrics plugin handle an LRCLIB search result that is the right length for the song
+  but contains no lyrics text, if it's not labelled instrumental? I'd also like to know how its behaviour
+  changes if that same result is labelled instrumental.
+beets-qa-09:
+- I've got the same song in my beets library twice, and both copies are linked to the same Tidal track
+  ID. When I refresh the popularity numbers from Tidal, do both copies get updated? And would it make
+  any difference if I ran the refresh a second time, or told it to force the update?
+- If two copies of a song in my beets library have an identical Tidal track ID, will updating popularity
+  from Tidal change both of them or not? Does the outcome change if I just do the update again, or
+  if I use the option that forces it?
+- 'Question about pulling fresh Tidal popularity into beets: I have a duplicate song, and each copy
+  carries the same Tidal ID for the track. Are both of them refreshed when I do this? If I repeat
+  it, or make it do a forced refresh, is the result any different?'
+beets-qa-10:
+- When I pull my play counts from Last.fm into beets, what does it try first, second and so on to
+  find the matching song in my library? And what happens if more than one song matches?
+- I'm importing my Last.fm listening numbers into beets. How does it work out which track in my collection
+  each one belongs to, in what order does it try the different ways of matching, and what does it
+  do when several tracks fit?
+- Beets can fetch how often I've played songs according to Last.fm. Can you tell me the sequence of
+  lookups it goes through to pair those with songs I have, and how it handles a case where there are
+  multiple matches in my library?
+beets-qa-11:
+- I'd like the lyrics plugin to be able to fetch from another lyrics website that it doesn't support
+  yet. What code do I need to write and where do I have to register it, how is the name decided that
+  people use for it when they list which lyrics sites to use in their config, and will it be turned
+  on by default?
+- How do I add a new site to the places the lyrics plugin looks for lyrics? I want to know what I
+  have to write, what I need to hook it into so it gets picked up, and where the name comes from that
+  you put in the setting for choosing lyrics sites. Also, is a newly added site used automatically,
+  or does the user have to enable it?
+- There's a lyrics website I want to add support for in the plugin that gets song lyrics. Walk me
+  through what has to be written and registered for that. Once it's there, how does it end up with
+  the name I'd type in the config option that picks the lyrics providers, and is it active out of
+  the box?
+beets-qa-12:
+- I have beets set up to skip folders it has already imported, and also to pick up interrupted imports
+  where they stopped without asking me. If a big import gets cut off partway and I run the same one
+  again, will it continue from where it was, and how does it work out which folders to leave out?
+- Say a huge beets import dies in the middle, and I've turned on both the option to always continue
+  an interrupted import and the one to only import directories it hasn't handled before. When I kick
+  off that same import a second time, does it actually resume? And what tells it which folders it
+  should skip?
+- How does beets decide which folders to pass over when I restart a large import that was interrupted?
+  I've got it configured both to ignore folders from earlier imports and to automatically carry on
+  with unfinished ones, so I'd also like to know whether starting the same import again really resumes
+  it.
+beets-qa-13:
+- I have a beets plugin that tells the importer to scan the folder again on its own, so I never have
+  to choose that at the prompt. Are there kinds of import where beets won't do the rescan? If so,
+  which ones, and what becomes of the songs in them?
+- When a plugin, rather than me, decides that beets should re-read the directory during an import,
+  in what types of import will beets say no? And what does it do with those tracks instead of rescanning?
+- Beets lets a plugin pick the option to look through the directory again partway through an import,
+  without asking the user. Which sorts of imports does it refuse to do that for, and how do the affected
+  songs end up being handled?
+hono-qa-01:
+- I have a Hono app set up the default way, with no special options, and one of my routes has a pattern
+  that the regular-expression router can't deal with. At what point does Hono notice that, what does
+  it do about it, and what happens if I then try to register another route?
+- Say I create a basic Hono app without customizing anything and give it a path pattern that's not
+  supported by Hono's regex-based router. When does the problem actually get picked up, and what happens
+  at that point? And if I add one more route after that, what will I see?
+- What happens in a standard, out-of-the-box Hono app when one of the route patterns is something
+  its regular expression router is unable to handle? I'd like to know when this gets found out, how
+  Hono responds once it does, and what the result is of trying to add more routes later on.
+hono-qa-02:
+- I have response caching turned on for a route that handles HTTP QUERY requests, and the request
+  carries a small multipart form. Something that runs before the cache already reads the body. In
+  one of my apps it uses the request helper that parses the body into a plain object of fields, and
+  in the other it asks the request for the standard form data object. Which of the two apps can actually
+  get its responses cached, and what stops it in the other one?
+- 'Two apps, same setup: a QUERY endpoint takes a small multipart form and has the built-in response
+  cache on it. The only difference is in an earlier step that reads the form before the cache gets
+  its turn. App one has the framework parse the body and hand back a simple key/value object, while
+  app two gets the body as a regular web FormData object. In which one is caching responses possible,
+  and why doesn''t it work in the other?'
+- Does it matter for caching how the request body was read earlier on? I'm caching responses to QUERY
+  requests that send a small multipart upload form, and code ahead of the cache has already looked
+  at the body. One app does that by getting the fields back as an ordinary object from the body parsing
+  helper, the other by pulling the body out as native form data. Tell me which app's responses can
+  be cached and the reason the other app's can't.
+hono-qa-03:
+- I have a middleware that parses the request body as JSON and catches the error when the body isn't
+  valid JSON. After that happens, can the route handler that runs next still read the same body as
+  plain text? Also, when the JSON is fine and the middleware modifies the object it got back, will
+  the handler see those modifications when it parses the body as JSON itself?
+- If some code that runs before my route handler tries to read the incoming body as JSON, and swallows
+  the error because the JSON is broken, is the body still there for the handler to get as raw text?
+  And in the case where the JSON is valid and that earlier code changes the parsed object, does the
+  handler get the changed version or the original one when it asks for the JSON again?
+- 'Two questions about reading a request body twice. First, say my middleware attempts to parse it
+  as JSON, it turns out to be malformed, and I catch the failure: can the handler further down the
+  line still pull the body out as a text string? Second, say it parses OK and the middleware edits
+  the resulting object: when the handler does its own JSON read of the body, does it come back with
+  my edits in it?'
+hono-qa-04:
+- My route sends back a response with a caching policy header, a content type header and a custom
+  header I made up myself. When the automatic version check sees that the client already has the current
+  copy, it replies with a 304, and that reply is a brand new response created with nothing but the
+  version tag header on it. Which of the three headers I set does the client still get, and how do
+  they end up on that new response?
+- Say the browser already has the latest version of something, so the part that compares content fingerprints
+  answers 304 instead of sending it again. It does that with a fresh response that starts out with
+  only the fingerprint header. If my own code had set the cache rules, the content type and one non-standard
+  header of my own on the original response, which of those make it to the browser, and by what route
+  do they get onto the fresh response?
+- 'I''m trying to understand what happens to my headers on a 304. My endpoint sets three: one for
+  how long things may be cached, one for the content type, and one custom info header. The feature
+  that spots unchanged content then makes a new response of its own, containing just the header that
+  identifies the version, and sends that because the client is already up to date. What survives from
+  my original headers on the client''s side, and how does it get carried over to the new response?'
+hono-qa-05:
+- My app has the feature turned on that replies with a 405 when someone uses the wrong HTTP method
+  on a URL. The only route I have is a GET for a single item by its ID, and it gives a 404 if that
+  item doesn't exist, sometimes by sending back a 404 response and sometimes by throwing an error.
+  How come those genuine 404s don't end up as 405s?
+- Say I only have one route, a GET that looks up an item by ID, and I'm also using the add-on that
+  tells clients a method isn't allowed. When the item can't be found, my route either returns a 404
+  itself or throws an error that leads to one. How does the add-on know to leave these real not-found
+  answers alone rather than changing them to a 405?
+- How does the piece that answers 405 for unsupported methods tell a real 404 apart from a wrong-method
+  request? In my case an item's address, with the ID in it, can only be fetched with GET, and the
+  handler reports a missing item as a 404, whether by returning that response or by throwing an error.
+  I'd like to understand what keeps those from being turned into 405s.
+hono-qa-06:
+- I'm running a Hono app on AWS Lambda through Hono's own Lambda adapter, and one of my responses
+  sets two cookies. How do those cookies get passed along if the app sits behind an API Gateway HTTP
+  API (payload version 2), behind an API Gateway REST API (version 1), or behind an ALB that doesn't
+  have multi-value headers turned on? Does one of them go missing in any of these cases?
+- 'If my Hono app deployed to Lambda with the built-in AWS adapter sends back two cookies at once,
+  do both always reach the browser? I''d like to know how they''re handed over in three setups: API
+  Gateway''s HTTP API with the v2 payload format, API Gateway''s REST API with the v1 format, and
+  an application load balancer with multi-value headers off.'
+- 'Two cookies are set in a single response by my Hono app, which runs on AWS Lambda using the adapter
+  Hono provides for it. Can you explain what happens to them with each kind of front end: a load balancer
+  (ALB) without multi-value headers, a REST API in API Gateway (v1 payload), and an HTTP API in API
+  Gateway (v2 payload)? I want to find out whether any cookie gets dropped along the way.'
+hono-qa-07:
+- I'm running a Hono app on AWS Lambda and I've given the Lambda adapter my own check for deciding
+  which content types count as binary. My check always says no. If a JSON response gets gzipped by
+  Hono's built-in compression, does the body still come out base64-encoded in what Lambda returns,
+  and what's the reason?
+- With Hono on Lambda, you can supply your own logic for whether a response's content type should
+  be treated as binary. Say mine answers "not binary" every single time, and response compression
+  is turned on so a JSON reply goes out gzipped. Will the result handed back to Lambda still have
+  its body in base64? Why or why not?
+- Is a gzipped JSON response still base64-encoded in the Lambda result if I've overridden how Hono
+  decides that a content type is binary, so that nothing ever counts as binary? This is a Hono app
+  deployed on AWS Lambda, and the gzipping is done by Hono's own response compression. Please explain
+  why it behaves that way.
+hono-qa-08:
+- I'm running a Hono app on Lambda@Edge. One of my route handlers tells CloudFront to carry on and
+  send the request to the origin, using the callback that Lambda gives you, but then it also returns
+  a plain text 'hello' response. Which one does CloudFront actually end up with? And what would happen
+  if the handler had given that callback an error instead?
+- With Hono on Lambda@Edge, suppose a route both hands the request back through the Lambda callback
+  so it goes through to the origin, and afterwards returns its own text reply saying hello. Does CloudFront
+  receive the forwarded request or the hello text? How does that change if an error was passed to
+  the callback?
+- 'What does CloudFront get if my Hono handler on Lambda@Edge does two things at once: it invokes
+  the Lambda callback with no error and the request, to let it pass through to the origin, and then
+  still returns ''hello'' as text? I''d also like to know the outcome when the callback is called
+  with an error.'
+hono-qa-09:
+- I'm using the content negotiation helper to choose a response format from the request's Accept header.
+  I've told it I support JSON and HTML, with HTML as the fallback. Which one do I get if the client
+  says it accepts anything at all, and which one if it says it accepts anything but also lists JSON
+  with a low weight of 0.1? Please explain the reason for each.
+- Say my app can respond with either JSON or HTML, HTML is my default, and I let the built-in helper
+  pick between them based on the Accept header. A client sends just the wildcard that matches any
+  type. What gets picked? And what if another client sends that same wildcard followed by JSON at
+  a quality of only 0.1? I'd like to understand why it comes out that way in both cases.
+- When the helper that matches a request's Accept header against the types I offer is set up with
+  JSON and HTML, defaulting to HTML, what will it give back for a request that will take any content
+  type? What about a request that will take any content type but also names JSON specifically, with
+  its preference turned down to 0.1? Tell me why it behaves like that.
+hono-qa-10:
+- I'm using Hono's typed client to send a JSON body, and along with the call I pass my own content
+  type header, set to the JSON:API media type instead of plain JSON. Which content type actually goes
+  out with the request? If mine isn't the one used, is there some other option that does let me change
+  it, and what side effect comes with using that?
+- When I make a request with the type-safe Hono client and give it a JSON payload, what content type
+  does the server receive if I've also set that header to the JSON:API one in the extra options for
+  the request? Also, is there a different option that really does let me override it, and what else
+  changes as a result if I go that way?
+- Say I post some JSON through Hono's typed client and add a custom header in the request options
+  saying the content is JSON:API rather than ordinary JSON. What does the request end up being labelled
+  as? I'd also like to know whether another setting exists that can change the content type, and what
+  the downside or knock-on effect of using it is.
+hono-qa-11:
+- I've turned on cross-origin support for every route in my app. If one of my routes throws an error
+  and my custom error handler answers with a completely new response that has no cross-origin headers
+  on it, will the browser still see the header that says which origin is allowed? Walk me through
+  the steps that lead to that result.
+- Say a request blows up inside a route, and my app-wide error handler builds its own fresh response
+  without adding anything for CORS. The app has the built-in CORS handling applied globally with default
+  options. Does the allowed-origin header still make it to the browser, and what happens along the
+  way to cause that?
+- When something throws in one of my endpoints, I catch it in a single central place and send back
+  a brand new response, and I don't put any CORS headers on that one. CORS is enabled across the whole
+  app with no special setup. Is the header allowing the origin still there when the reply gets to
+  the browser? Which steps in the process are responsible for that?
+hono-qa-12:
+- I'm using the built-in token check that downloads its public keys from a URL I give it, and I haven't
+  set up any error handling of my own in the app. Say a client sends a properly formed token. What
+  status code do they get back if the key server responds with a 500, and what do they get if the
+  key server can't be reached at all, so the request to it fails outright? Why aren't the two the
+  same?
+- 'Suppose the server that hosts my signing keys is having problems. My app verifies incoming tokens
+  by fetching the keys from that server''s address, and there''s no custom handler for errors anywhere
+  in the app. When someone sends a token that is well-formed, which HTTP status do they see in each
+  of these cases: the key server replies with a 500, or the connection to it fails completely and
+  there''s no reply? I''d also like to know the reason for the difference.'
+- Why does a caller get a different status code depending on how the key server fails? My setup has
+  the token authentication that loads its key set from a remote link, and I never added my own catch-all
+  for errors to the app. The token being sent looks fine format-wise. Please tell me which code the
+  caller receives when the key server returns a 500, which one they receive when it is totally unreachable
+  and the fetch itself breaks, and what explains the difference.
+hono-qa-13:
+- 'Hono recently got its own shortcut for registering routes that answer HTTP QUERY requests. Say
+  I wanted the same kind of shortcut for PURGE requests: what would need to change inside Hono? And
+  without touching Hono at all, how far can I already get with PURGE, both when handling it on the
+  server and when calling it from the typed client?'
+- What can I do with the PURGE method in Hono today with no modifications, on the server side and
+  also through the type-safe client? I'm asking because QUERY was just given a dedicated route method
+  on the app, and I'd like to know which parts of Hono would have to be edited to give PURGE one just
+  like it.
+- I noticed you can now define a route for the QUERY method directly on a Hono app, the way you can
+  for GET or POST. If I wanted to add that for PURGE too, what would I have to modify in Hono itself?
+  Also, what already works for PURGE as things stand, in the server and in the client that knows my
+  route types?
+task-qa-01:
+- In Task, the fingerprint of a task's input files gets saved before its commands are run. So if one
+  of those commands fails, what keeps Task from thinking everything is up to date the next time I
+  run it? And does that safeguard work both when it compares file contents and when it goes by modification
+  times?
+- 'If a Task task has input files listed, Task records their state before it starts running the commands.
+  Suppose a command then errors out: why doesn''t the next run just skip the task as already done?
+  I''d also like to know if I''m covered either way, whether I have it detecting changes by hashing
+  the files or by looking at their timestamps.'
+- I'm using Task and it looks like it remembers the fingerprint of the files a task depends on before
+  the task has actually done its work. When a step fails partway, how does it avoid wrongly treating
+  the task as current on the following run? Is that protection there for both ways of checking for
+  changes, the one based on file checksums and the one based on file dates?
+task-qa-02:
+- I've put a time limit on one of the commands in a Task task, and it gets killed for running too
+  long. What exit code does Task itself finish with in that case, both normally and when I ask it
+  to pass through the exit code of the command that failed? And why aren't the two the same?
+- When Task cuts off a command in one of my tasks because it went over the maximum time I allowed,
+  what exit status do I get back from Task as a whole? I'd like to know the number for a plain run
+  and for a run where I tell it to hand back the failing command's own exit status, plus the reason
+  those numbers are different.
+- Say a step in my Taskfile takes longer than the limit I set for it and Task stops it. Which code
+  does the Task program then exit with by default, and which one if I've turned on the option that
+  makes it return the command's exit code instead of its own? Please also explain what causes the
+  difference.
+task-qa-04:
+- When I limit Task to running one thing at a time, a task that depends on other tasks still completes,
+  even though the parent has already started and looks like it's using up the only slot. Why doesn't
+  it deadlock, and in what other situations does Task do the same thing?
+- I told Task to only ever run a single task at once, then ran one that needs some other tasks done
+  first. I'd expect it to hang, since the parent is already running and seems to be holding the one
+  available spot, but it finishes fine. What keeps it from getting stuck, and where else does Task
+  behave this way?
+- How come Task doesn't lock up if I cap it at one task in parallel and run something that has prerequisite
+  tasks? The main task is already under way and appears to occupy the sole slot, yet everything still
+  gets to the end. I'd also like to know which other cases Task handles in the same way.
+task-qa-05:
+- I'm using Task and I pull the same Taskfile into my main one twice, under two different namespaces,
+  and I pass different variable values each time. One of the tasks in it is marked so that it should
+  only be executed a single time per run. If that task gets called through both namespaces in the
+  same run, does it execute once or twice? And what is Task comparing when it decides that?
+- In Task, say a shared Taskfile has a task that's set to run only one time no matter how often it's
+  called. I include that file under two namespaces, giving each include its own variables, and then
+  a single run calls the task via both of them. Will I see it run once, or once for each namespace?
+  What does Task look at to work out whether it's already been run?
+- 'How does Task decide that a task limited to one execution per run has already been done? My situation:
+  one Taskfile, included two times with a different namespace and different variable values each time,
+  and both copies of that task get called during the same run. Does it end up being executed twice
+  or just once, and what gets compared to determine that?'
+task-qa-06:
+- I'm pulling in a Taskfile from a URL over HTTP. There's a copy of it saved locally from before,
+  but that copy is past its expiry, and I haven't told Task to work offline. What happens if the download
+  runs past the time limit? And what happens instead if the server immediately returns an error or
+  refuses the connection?
+- 'Say Task has an out-of-date cached version of a Taskfile that lives on a web server, and I''m running
+  normally, not asking it to stay off the network. How does it behave in these two cases: first, fetching
+  the file takes longer than it''s allowed to, and second, the server responds straight away with
+  an error or won''t accept the connection at all?'
+- When the stored copy of my remote Taskfile (fetched over HTTP) has gone stale and I didn't ask for
+  offline mode, what will I see if the server is so slow that the download times out? Is it any different
+  if the server fails right away, either by sending back an error or by rejecting the connection?
+task-qa-07:
+- I've set Task up so that several of my projects all keep their temporary data in one folder in my
+  home directory, given as a full path. Which of the things it stores there are separated by project,
+  and which are shared between all of them? And what happens if two of the projects are in folders
+  with the same name?
+- If I point a bunch of projects at the same absolute location for Task's temp files, say a single
+  hidden folder in my home directory, what does each project get its own copy of and what ends up
+  common to everyone? Also, how does it deal with two projects whose directories happen to be called
+  the same thing?
+- Two of my projects live in identically named folders, and like the rest of my projects they use
+  one central temp folder for Task, set as an absolute path under my home directory. What will happen
+  with those two? More generally, what saved data does Task keep apart for each project in that folder,
+  and what data do all the projects share?
+task-qa-08:
+- I have a task in Task that's set up to skip anything git ignores, and the build output it says it
+  produces is itself ignored by git. Will Task decide the output isn't there and rerun the task every
+  single time? Please explain where the ignore rules get applied and where they don't.
+- If I tell Task to respect my git ignore rules for a task, but the files that task declares as its
+  output are also git-ignored, does it end up treating them as missing and rebuilding on every run?
+  I'd like to understand which parts of the process take the ignore rules into account and which parts
+  don't.
+- One of my tasks in Task has the option turned on that leaves out git-ignored files. The thing it
+  builds, which I've listed as its result, is git-ignored too. Does that mean the task never counts
+  as up to date and always runs again because Task can't see the output? Walk me through where ignored
+  files are filtered out and where they aren't.
+task-qa-09:
+- I'm using Task, and my main file pulls in a second one while telling it to leave out every task
+  whose name starts with "debug:". The second file doesn't define any tasks like that itself, it just
+  pulls in a third file under the name debug. Do the third file's tasks get left out too, and what
+  is it about how the files get merged together that causes that?
+- Say I have three Task files. The second brings in the third under a debug prefix, but has no tasks
+  of its own written with that prefix. The first brings in the second and says to skip anything beginning
+  with "debug:". Will the tasks from the third file be skipped? Please also explain what in the way
+  Task combines included files leads to that result.
+- If I include another file in my Task setup and ask for everything under "debug:" to be dropped,
+  does that also drop tasks that come from a file nested one level deeper? In my case the file I'm
+  including has no debug tasks written in it, and only includes a third file with debug as its namespace.
+  I'd like to know whether that third file's tasks end up excluded, and why the way included files
+  are put together makes it work out like that.
+task-qa-10:
+- My Taskfile is set up so each task's output gets printed together in one block. On my machine I've
+  only set an environment variable, the one that says to show that grouped output only when a task
+  fails, and nothing else. What happens when I run a task, and why doesn't what's already in the Taskfile
+  help?
+- Say a Taskfile already asks for output to be collected per task rather than streamed live. Someone
+  then turns on just the errors-only option for grouped output through their shell environment, without
+  setting anything else there, and runs a task. What will they see happen, and why isn't the choice
+  of grouped output in the Taskfile enough to make a difference?
+- With Task, if the project's Taskfile picks the grouped output style, and the only thing a person
+  has in their environment is the switch for hiding a group's output unless there was an error, what
+  is the result of running a task? I'd also like to know why the style chosen in the Taskfile doesn't
+  come to the rescue here.
+task-qa-11:
+- I've turned on the mode where it asks me for missing values instead of just failing. One of my tasks
+  needs a variable I didn't provide, and the choices allowed for it come from another variable that
+  gets filled in by running a shell command. Is the prompt I get different when I run that task directly
+  from the terminal compared to when another task calls it as one of its steps? And what happens if
+  the value given isn't one of the allowed choices?
+- Say a task has a mandatory variable that hasn't been set, and the permitted values for it are taken
+  from a different variable whose contents are the output of a shell command. When I run with prompting
+  for missing variables switched on, how does what I'm asked differ between typing that task's name
+  on the command line myself and having it run as a step inside another task? Also, how is a value
+  that's not on the list handled?
+- 'How does being asked for a missing required variable work in these two cases: I launch the task
+  by name myself, or a different task runs it as part of its own steps? I''m using the option that
+  lets it ask me questions interactively, and the list of acceptable values isn''t written out by
+  hand, it comes from a variable worked out by a shell command. I''d also like to know what it does
+  with a value that falls outside that list.'
+task-qa-12:
+- In Task, I have two tasks that are each set to run in a different folder, and each one fills a variable
+  from the output of the exact same shell command, say one that prints the current folder. If I run
+  both of them in one go, what value does the second task end up with, and where does that value come
+  from?
+- Say two of my tasks work out of separate directories, but both have a variable whose value comes
+  from running an identical shell command, like asking the shell which directory it's in. When a single
+  run of Task executes both, what will the variable be in the second one? And where is it getting
+  that from?
+- 'I''m using Task and want to understand what the second task sees here: a pair of tasks, each with
+  its own working directory, both define a variable by running a shell command that''s word for word
+  the same (for example, printing the working directory). They both get run from one call to Task.
+  Which value does the second one get, and what''s the source of it?'
+task-qa-13:
+- I want to add another way for a task to decide whether it's already up to date, alongside the existing
+  choices of comparing file contents, comparing modification times, or not checking at all. It should
+  also come with its own variable that people can use in their task templates. What does the new code
+  have to provide, and which existing parts of the project need to be told about the new option's
+  name?
+- Right now each task can be set to detect changes by hashing its files, by looking at when they were
+  last modified, or to skip that check entirely. Suppose I'm adding a fourth choice that has its own
+  template variable too. What would I need to implement for it, and where in the current code does
+  the new name have to be added so it's recognized?
+- How would I go about introducing a new up-to-date check that users can pick per task, in addition
+  to the ones based on file contents and file times and the one that turns checking off? I'd like
+  it to expose a value of its own for use in templates, like a separate variable. Please tell me what
+  the new piece of code must supply, plus every existing spot that has to know about the name I give
+  it.
+task-qa-14:
+- If I mark a variable as secret and use it in a command, the output shows asterisks in its place,
+  but the command still runs with the actual value. How does that masked version for the log get produced,
+  and at what point? And what gets printed if the secret variable is a map and my command only pulls
+  out one entry by its key?
+- 'I noticed that commands using a secret variable are printed with ***** where the value would be,
+  even though the real value is what actually gets run. When is the printed copy created, and how
+  is it done? Also, say the secret is a map and the command looks up just a single key in it: what
+  will I see in the log then?'
+- What will the log show for a command that grabs one value by key from a map I've flagged as secret?
+  More generally, I'd like to understand how and when the hidden version of a command is made, since
+  the log has stars instead of the secret while the command itself runs with the true value.

@@ -127,7 +127,9 @@ def retrieval_lines(results: dict[str, Any]) -> list[str]:
     lines = [
         "The question is the search query; no agent or model is involved. Recall@k is the share of "
         "a question's key files that the first k results point to, averaged over the questions. "
-        "MRR is the average of 1 / the rank of the first result in a key file (top 10 only).",
+        "MRR is the average of 1 / the rank of the first result in a key file (top 10 only). "
+        '"Reworded" rows ask each question in three other wordings without exact names, and '
+        "average them.",
         "",
         "| Search | Repo | Questions | Recall@5 | Recall@10 | MRR |",
         "|---|---|---|---|---|---|",

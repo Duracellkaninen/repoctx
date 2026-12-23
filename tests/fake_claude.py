@@ -21,6 +21,17 @@ if "--version" in argv:
     print("9.9.9 (Fake Code)")
     sys.exit(0)
 
+if "FAKE_REWORD" in os.environ:  # rewords a question: one JSON list of versions per call
+    log_file = pathlib.Path(os.environ["FAKE_JUDGE_LOG"])
+    with log_file.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"argv": argv, "prompt": sys.stdin.read()}) + "\n")
+    calls = len(log_file.read_text(encoding="utf-8").splitlines())
+    answers = json.loads(os.environ["FAKE_REWORD"])
+    versions = answers[min(calls, len(answers)) - 1]
+    out = {"is_error": False, "structured_output": {"versions": versions}, "total_cost_usd": 0.01}
+    print(json.dumps(out))
+    sys.exit(0)
+
 if "--json-schema" in argv:  # the judge: scores come from FAKE_JUDGE, one per call
     asked = sys.stdin.read()
     log_file = pathlib.Path(os.environ["FAKE_JUDGE_LOG"])

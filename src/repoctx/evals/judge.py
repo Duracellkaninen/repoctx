@@ -96,7 +96,7 @@ def grader_name(ec: EvalConfig) -> str:
     return f"{ec.judge_model} ({ec.judge_effort})"
 
 
-def judge_argv(ec: EvalConfig) -> list[str]:
+def claude_argv(ec: EvalConfig, system: str, schema: dict[str, Any]) -> list[str]:
     return [
         *ec.claude_cmd,
         "-p",
@@ -107,9 +107,9 @@ def judge_argv(ec: EvalConfig) -> list[str]:
         "--effort",
         ec.judge_effort,
         "--system-prompt",
-        SYSTEM,
+        system,
         "--json-schema",
-        json.dumps(SCHEMA),
+        json.dumps(schema),
         "--tools",
         "",
         "--strict-mcp-config",
@@ -119,15 +119,17 @@ def judge_argv(ec: EvalConfig) -> list[str]:
     ]
 
 
-def judge_once(ec: EvalConfig, task: Task, record: dict[str, Any]) -> dict[str, Any]:
-    """One verdict from a fresh session in an empty folder."""
+def ask(
+    ec: EvalConfig, system: str, schema: dict[str, Any], prompt: str, what: str
+) -> dict[str, Any]:
+    """Ask a fresh Claude session without tools, in an empty folder. Returns the parsed result."""
     with tempfile.TemporaryDirectory(prefix="repoctx-judge-", ignore_cleanup_errors=True) as cwd:
         try:
             proc = subprocess.run(
-                judge_argv(ec),
+                claude_argv(ec, system, schema),
                 cwd=cwd,
                 env=ec.env(),
-                input=judge_prompt(task, record),
+                input=prompt,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -135,13 +137,19 @@ def judge_once(ec: EvalConfig, task: Task, record: dict[str, Any]) -> dict[str, 
                 timeout=TIMEOUT_S,
             )
         except subprocess.TimeoutExpired:
-            raise JudgeError(f"no verdict on {task.id} within {TIMEOUT_S}s") from None
+            raise JudgeError(f"no answer on {what} within {TIMEOUT_S}s") from None
     try:
         result = json.loads(proc.stdout)
     except json.JSONDecodeError:
         raise JudgeError(f"no result: {(proc.stderr or proc.stdout).strip()[-300:]}") from None
     if result.get("is_error"):
         raise JudgeError(str(result.get("result") or result.get("subtype"))[:300])
+    return result
+
+
+def judge_once(ec: EvalConfig, task: Task, record: dict[str, Any]) -> dict[str, Any]:
+    """One verdict from a fresh session."""
+    result = ask(ec, SYSTEM, SCHEMA, judge_prompt(task, record), task.id)
     verdict = result.get("structured_output")
     n_facts = len(task.key.must_mention) or 1
     if not isinstance(verdict, dict) or verdict.get("score") not in SCORES:

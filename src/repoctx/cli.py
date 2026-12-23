@@ -16,7 +16,7 @@ import typer
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig, load_config, load_repos
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
-from repoctx.evals import grading, judge, mining, preflight, retrieval, runner
+from repoctx.evals import grading, judge, mining, preflight, retrieval, reword, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
 from repoctx.index import embed, encoder, store, walker
@@ -529,6 +529,7 @@ def eval_mine(
 TasksDirOpt = Annotated[Path, typer.Option("--tasks-dir", help="Folder with task YAML files.")]
 RunsDirOpt = Annotated[Path, typer.Option("--runs-dir", help="Where run records go.")]
 GradesOpt = Annotated[Path, typer.Option("--grades", help="Blind grades file.")]
+WordingsOpt = Annotated[Path, typer.Option("--wordings", help="The questions in other words.")]
 TASK_TARGETS = {"bugfix": 15, "qa": 25, "convention": 7}
 
 
@@ -848,6 +849,43 @@ def eval_grade(
     typer.echo(f"Graded {graded}; {len(todo) - graded} left.")
 
 
+@eval_app.command("reword")
+def eval_reword(
+    ctx: typer.Context,
+    tasks_dir: TasksDirOpt = Path("eval/tasks"),
+    wordings_file: WordingsOpt = reword.WORDINGS_PATH,
+    workers: Annotated[int, typer.Option(min=1, max=8, help="Sessions at the same time.")] = 4,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Let a separate Claude reword the questions without exact names. It sees no code."""
+    ec = _cfg(ctx).eval
+    wordings = reword.load_wordings(wordings_file)
+    todo = {
+        rt.id: retrieval.query_for(rt.task.prompt)
+        for rt in _resolved_tasks(tasks_dir, repos_file)
+        if rt.task.type == "qa" and rt.id not in wordings
+    }
+    failed, cost = [], 0.0
+    with ThreadPoolExecutor(workers) as pool:
+        jobs = {t: pool.submit(reword.reword, ec, t, q) for t, q in todo.items()}
+        for task_id, job in jobs.items():
+            try:
+                wordings[task_id], spent = job.result()
+            except judge.JudgeError as e:
+                failed.append(str(e))
+                continue
+            cost += spent
+            reword.save_wordings(wordings, wordings_file)
+    typer.echo(
+        f"Reworded {len(todo) - len(failed)} of {len(todo)} questions with {ec.judge_model}. "
+        f"Claude usage: ${cost:.2f} (API rates)"
+    )
+    for message in failed:
+        typer.echo(f"Failed: {message}", err=True)
+    if failed:
+        raise typer.Exit(2)
+
+
 @eval_app.command("retrieval")
 def eval_retrieval(
     ctx: typer.Context,
@@ -855,12 +893,24 @@ def eval_retrieval(
     out: Annotated[Path, typer.Option(help="Where the results go.")] = retrieval.RESULTS_PATH,
     save: Annotated[bool, typer.Option(help="Write the results for the report.")] = True,
     mode: ModeOpt = None,
+    reworded: Annotated[
+        bool, typer.Option("--reworded", help="Ask the questions without exact names.")
+    ] = False,
+    wordings_file: WordingsOpt = reword.WORDINGS_PATH,
     repos_file: ReposOpt = None,
 ) -> None:
     """Measure whether repoctx search finds each question's key files. No model is used."""
     cfg = _with_mode(_cfg(ctx), mode)
+    resolved = _resolved_tasks(tasks_dir, repos_file)
+    wordings = None
+    if reworded:
+        wordings = reword.load_wordings(wordings_file)
+        missing = [rt.id for rt in resolved if rt.task.type == "qa" and rt.id not in wordings]
+        if missing:
+            typer.echo(f"No wordings of {', '.join(missing)}; run `repoctx eval reword`.", err=True)
+            raise typer.Exit(1)
     try:
-        scores = retrieval.run(cfg, _resolved_tasks(tasks_dir, repos_file))
+        scores = retrieval.run(cfg, resolved, wordings)
     except (store.IndexUnavailable, encoder.EmbeddingsNotInstalled) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
@@ -880,7 +930,7 @@ def eval_retrieval(
             f"{m['mrr']:>8.2f}"
         )
     if save:
-        retrieval.save_results(cfg, scores, out)
+        retrieval.save_results(cfg, scores, out, reworded)
         typer.echo(f"Wrote {out}")
 
 

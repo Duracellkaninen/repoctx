@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from repoctx.cli import app
 from repoctx.config import EvalConfig, load_repos
-from repoctx.evals import grading, judge, report, retrieval, runner
+from repoctx.evals import grading, judge, report, retrieval, reword, runner
 from repoctx.evals.tasks import Task, TaskFileError, load_tasks, resolve_task, validate_all
 from repoctx.privacy import AGENTS, PrivacyError, RepoRegistry
 
@@ -346,6 +346,79 @@ def test_retrieval_scores():
     assert (s.recall(5), s.recall(10), s.reciprocal_rank) == (1 / 3, 2 / 3, 1 / 4)
     assert retrieval.TaskScore("t", "r", ["a.py"], [None]).reciprocal_rank == 0
     assert retrieval.query_for("Why?\n\nAnswer from the code in this repository.\n") == "Why?"
+
+
+def test_reworded_scores_average_per_question():
+    scores = [retrieval.TaskScore("one", "r", ["a.py"], [r]) for r in (1, 7, None)]
+    scores += [retrieval.TaskScore("two", "r", ["b.py"], [2])]
+    m = retrieval.summarize(scores)
+    assert m["tasks"] == 2
+    assert m["recall@5"] == pytest.approx((1 / 3 + 1) / 2)  # not 2 of 4
+    assert m["recall@10"] == pytest.approx((2 / 3 + 1) / 2)
+
+
+@pytest.fixture
+def reworded(proj, monkeypatch):
+    """Returns a function that runs `eval reword` with the given versions, one list per call."""
+    log = proj.tmp / "reword.log"
+    monkeypatch.setenv("FAKE_JUDGE_LOG", str(log))
+
+    def run(*answers: list[str]):
+        monkeypatch.setenv("FAKE_REWORD", json.dumps(answers))
+        return cli.invoke(app, ["eval", "reword", "--workers", "1"])
+
+    run.log = log
+    return run
+
+
+def test_reworded_questions_are_searched_and_reported(reworded):
+    missing = cli.invoke(app, ["eval", "retrieval", "--reworded"])
+    assert missing.exit_code == 1 and "calc-qa-01" in missing.output
+
+    leaky = ["What sums numbers?", "Which `add` is it?", "Where are they totalled?"]
+    good = ["What can add numbers?", "Unrelated words entirely", "Where do numbers add up?"]
+    out = reworded(leaky, good)
+    assert out.exit_code == 0 and "Reworded 1 of 1" in out.output, out.output
+    assert reword.load_wordings() == {"calc-qa-01": good}
+    calls = [json.loads(ln) for ln in reworded.log.read_text(encoding="utf-8").splitlines()]
+    assert len(calls) == 2  # asked again because of the backticks
+    assert calls[0]["argv"][calls[0]["argv"].index("--tools") + 1] == ""
+    assert calls[0]["prompt"] == "QUESTION: where do we add two numbers?"  # no key, no files
+    assert "Reworded 0 of 0" in reworded(good).output  # kept, not asked again
+
+    assert cli.invoke(app, ["eval", "retrieval"]).exit_code == 0
+    assert cli.invoke(app, ["eval", "retrieval", "--reworded"]).exit_code == 0
+    saved = json.loads(Path("eval/retrieval.json").read_text(encoding="utf-8"))
+    assert set(saved) == {"bm25", "bm25 (reworded)"}
+    assert saved["bm25"]["summary"]["all"]["recall@5"] == 1
+    assert saved["bm25 (reworded)"]["summary"]["all"]["recall@5"] == pytest.approx(2 / 3)
+    assert cli.invoke(app, ["eval", "report"]).exit_code == 0
+    text = Path("eval/REPORT.md").read_text(encoding="utf-8")
+    assert "| bm25 (reworded) | calc | 1 | 67% |" in text
+
+
+def test_reword_gives_up_when_names_stay(reworded):
+    out = reworded(["Uses calc_add?", "Two", "Three"])
+    assert out.exit_code == 2 and "calc-qa-01" in out.output
+    assert reword.load_wordings() == {}
+    assert len(reworded.log.read_text(encoding="utf-8").splitlines()) == reword.ATTEMPTS
+
+
+@pytest.mark.parametrize(
+    ("wording", "leaky"),
+    [
+        ("Does an as-is import on CloudFront work - e.g. twice?", False),
+        ("Which content type is sent from my sources?", False),
+        ("Which Content-Type is sent?", True),
+        ("Is duplicate_action used?", True),
+        ("Does parseBody run?", True),
+        ("What does --force do?", True),
+        ("Is it `sources`?", True),
+    ],
+)
+def test_reword_finds_code_names(wording, leaky):
+    question = "With `duplicate_action: upgrade`, is `Content-Type` read from `sources`?"
+    assert bool(reword.leaks(question, wording)) is leaky
 
 
 @pytest.fixture

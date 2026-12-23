@@ -3,12 +3,16 @@
 The question itself is the query, and the index is the repo at the task's commit. No agent and no
 model are involved. A key file counts as found at k if one of the first k results is in it, so
 several results in the same file use up places, as they do for an agent reading the list.
+
+With `wordings`, each question is asked in its other wordings instead (see reword.py), and its score
+is the average over them.
 """
 
 from __future__ import annotations
 
 import json
 import statistics
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +27,7 @@ from repoctx.search.hits import Hit
 RESULTS_PATH = Path("eval/retrieval.json")
 CUTOFFS = (5, 10)
 DEPTH = max(CUTOFFS)
+REWORDED = " (reworded)"
 # Every question ends with this line for the agent. It says nothing about what to look for.
 INSTRUCTION = "Answer from the code in this repository."
 
@@ -54,7 +59,10 @@ def score_hits(rt: ResolvedTask, hits: list[Hit]) -> TaskScore:
     return TaskScore(rt.id, rt.repo.name, keys, ranks)
 
 
-def run(cfg: Config, resolved: list[ResolvedTask]) -> list[TaskScore]:
+def run(
+    cfg: Config, resolved: list[ResolvedTask], wordings: dict[str, list[str]] | None = None
+) -> list[TaskScore]:
+    """One score per question, or one per wording if `wordings` is given."""
     scores = []
     encode_query = embed.QueryEncoder(cfg.embed)
     tasks = [rt for rt in resolved if rt.task.type == "qa" and rt.task.key.files]
@@ -69,15 +77,23 @@ def run(cfg: Config, resolved: list[ResolvedTask]) -> list[TaskScore]:
                     f"run `repoctx embed {repo} --at {commit}` first"
                 )
             for rt in group:
-                scores.append(score_hits(rt, search.run(query_for(rt.task.prompt), DEPTH)))
+                queries = [query_for(rt.task.prompt)] if wordings is None else wordings[rt.id]
+                scores += [score_hits(rt, search.run(q, DEPTH)) for q in queries]
     return scores
 
 
 def summarize(scores: list[TaskScore]) -> dict[str, float]:
+    by_task: dict[str, list[TaskScore]] = {}
+    for s in scores:
+        by_task.setdefault(s.task, []).append(s)
+
+    def mean(value: Callable[[TaskScore], float]) -> float:
+        return statistics.mean(statistics.mean(map(value, group)) for group in by_task.values())
+
     return {
-        **{f"recall@{k}": statistics.mean(s.recall(k) for s in scores) for k in CUTOFFS},
-        "mrr": statistics.mean(s.reciprocal_rank for s in scores),
-        "tasks": len(scores),
+        **{f"recall@{k}": mean(lambda s, k=k: s.recall(k)) for k in CUTOFFS},
+        "mrr": mean(lambda s: s.reciprocal_rank),
+        "tasks": len(by_task),
     }
 
 
@@ -93,10 +109,12 @@ def load_results(path: Path = RESULTS_PATH) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def save_results(cfg: Config, scores: list[TaskScore], path: Path = RESULTS_PATH) -> None:
-    """One entry per search mode; a new run of the same mode replaces the old one."""
+def save_results(
+    cfg: Config, scores: list[TaskScore], path: Path = RESULTS_PATH, reworded: bool = False
+) -> None:
+    """One entry per search mode and wording; a new run of the same kind replaces the old one."""
     results = load_results(path)
-    results[cfg.search.mode] = {
+    results[cfg.search.mode + (REWORDED if reworded else "")] = {
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "search": cfg.search.model_dump(),
         **({} if cfg.search.mode == "bm25" else {"embed": cfg.embed.model_dump(exclude={"where"})}),

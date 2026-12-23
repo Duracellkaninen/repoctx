@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-22 23:36 UTC by `repoctx eval report`. Numbers are exactly as measured.
+Generated 2026-12-22 23:56 UTC by `repoctx eval report`. Numbers are exactly as measured.
 
 - Runs: 47 · conditions: A · repeats: 1
 - Claude Code: 2.1.353 (Claude Code) · models: claude-sonnet-5 · effort: medium
@@ -26,7 +26,7 @@ Bug-fix and convention: pass rate. QA: mean blind grade (graded answers only).
 
 ## Retrieval (repoctx search only)
 
-The question is the search query; no agent or model is involved. Recall@k is the share of a question's key files that the first k results point to, averaged over the questions. MRR is the average of 1 / the rank of the first result in a key file (top 10 only).
+The question is the search query; no agent or model is involved. Recall@k is the share of a question's key files that the first k results point to, averaged over the questions. MRR is the average of 1 / the rank of the first result in a key file (top 10 only). "Reworded" rows ask each question in three other wordings without exact names, and average them.
 
 | Search | Repo | Questions | Recall@5 | Recall@10 | MRR |
 |---|---|---|---|---|---|
@@ -34,14 +34,26 @@ The question is the search query; no agent or model is involved. Recall@k is the
 | bm25 | hono | 8 | 69% | 73% | 0.72 |
 | bm25 | task | 9 | 39% | 70% | 0.57 |
 | bm25 | all | 25 | 61% | 75% | 0.68 |
+| bm25 (reworded) | beets | 8 | 79% | 85% | 0.71 |
+| bm25 (reworded) | hono | 8 | 56% | 66% | 0.60 |
+| bm25 (reworded) | task | 9 | 28% | 51% | 0.45 |
+| bm25 (reworded) | all | 25 | 53% | 67% | 0.58 |
 | dense | beets | 8 | 83% | 83% | 0.81 |
 | dense | hono | 8 | 58% | 69% | 0.68 |
 | dense | task | 9 | 41% | 48% | 0.61 |
 | dense | all | 25 | 60% | 66% | 0.70 |
+| dense (reworded) | beets | 8 | 82% | 85% | 0.83 |
+| dense (reworded) | hono | 8 | 65% | 72% | 0.70 |
+| dense (reworded) | task | 9 | 44% | 57% | 0.50 |
+| dense (reworded) | all | 25 | 63% | 70% | 0.67 |
 | hybrid | beets | 8 | 83% | 83% | 0.88 |
 | hybrid | hono | 8 | 56% | 73% | 0.69 |
 | hybrid | task | 9 | 39% | 59% | 0.66 |
 | hybrid | all | 25 | 59% | 71% | 0.74 |
+| hybrid (reworded) | beets | 8 | 81% | 83% | 0.88 |
+| hybrid (reworded) | hono | 8 | 56% | 65% | 0.72 |
+| hybrid (reworded) | task | 9 | 42% | 55% | 0.53 |
+| hybrid (reworded) | all | 25 | 59% | 67% | 0.70 |
 
 ## Caveats
 
@@ -84,9 +96,19 @@ The question is the search query; no agent or model is involved. Recall@k is the
 
 ### Search by meaning (dense) and combined (hybrid)
 
-- **Decision: BM25 stays the default and embeddings stay off.** The rule, set before measuring, was that hybrid must beat BM25 by at least 3 points of recall@5. It scored 59%, against 61% for BM25.
+- **First result: no gain, so BM25 stayed the default.** The rule, set before measuring, was that hybrid must beat BM25 by at least 3 points of recall@5. It scored 59%, against 61% for BM25.
 - With 25 questions the difference is within noise: hybrid was better on 2 questions, worse on 3 and the same on 20 (95% range of the difference: -10 to +4 points). So this shows no gain from embeddings, not that they hurt.
 - Hybrid did put the first useful result higher (MRR 0.74 against 0.68), but it found fewer of the key files in the first 10 results (71% against 75%).
 - The query instruction and the weight of test files were chosen on the same 14 reserve questions and 103 bug fixes as for BM25. There, hybrid was 3 to 4 points better than BM25, which did not carry over to the eval questions.
 - Embeddings also cost more to run: a separate model (Qwen3-Embedding-0.6B) that takes about 20 seconds to load, and hours of CPU time or a GPU to embed a repo the first time.
+
+### The same questions without exact names (reworded)
+
+- **Why:** 24 of the 25 questions name an exact setting, command or function, which makes word search easy. People often just describe what they want. So a separate Claude, which saw only the question, reworded each one 3 times without such names. The key files, indexes, vectors and settings stayed the same.
+- **Result: here embeddings do help.** Recall@5 is 53% for BM25, 59% for hybrid and 63% for dense. The rule, again set before measuring, was that hybrid must be at least 3 points better than BM25. It is 5.8 points better (95% range +1 to +11): better on 9 questions, worse on 4, the same on 12.
+- BM25 is what changed: it fell from 61% to 53% without the names. Hybrid stayed at 59% and dense went from 60% to 63%.
+- Hybrid also puts a key file first more often: in 61% of the cases, against 44% for BM25. In the first 10 results there is no real difference (67% for both).
+- **Second look, 14 reserve questions reworded the same way:** recall@5 is the same for all three (71%, 72% and 71%), so the gain there is only in the order. Hybrid puts a key file first in 81% of the cases, against 52% for BM25. The search settings were chosen on the original wording of these questions, so they don't count for the rule.
+- Dense beat hybrid on recall@5, but the rule was about hybrid, and dense did worse than BM25 in the first 10 results on the original questions (66% against 75%).
+- An agent writes its own search queries, which may contain more or fewer exact names than these.
 <!-- NOTES:END -->
