@@ -1,0 +1,33 @@
+{
+  "mcpServers": {
+    "serena": {
+      "command": "serena",
+      "args": [
+        "start-mcp-server",
+        "--context",
+        "claude-code",
+        "--project-from-cwd",
+        "--open-web-dashboard",
+        "false"
+      ],
+      "env": { "SERENA_USAGE_REPORTING": "false" }
+    },
+    "repoctx": {
+      "command": "{python}",
+      "args": [
+        "-m",
+        "repoctx",
+        "serve",
+        "--profile",
+        "agents",
+        "--repos",
+        "{repos_file}",
+        "--repo",
+        "{repo}",
+        "--at",
+        "{cutoff}"
+      ],
+      "env": { "REPOCTX_CONFIG": "{config_file}" }
+    }
+  }
+}

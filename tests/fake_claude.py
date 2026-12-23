@@ -7,7 +7,8 @@
 - mode "limit": the plan's usage limit is reached
 - mode "crash": exits without a result
 - mode "max_turns": the agent runs out of turns
-Writes its argv and cwd to FAKE_CLAUDE_LOG if set.
+- mode "mcp_failed": the MCP servers don't start
+Writes its argv, cwd and MCP servers to FAKE_CLAUDE_LOG if set.
 """
 
 import json
@@ -54,8 +55,11 @@ if "--json-schema" in argv:  # the judge: scores come from FAKE_JUDGE, one per c
 
 prompt = argv[argv.index("-p") + 1]
 mode = os.environ.get("FAKE_CLAUDE_MODE", "auto")
+mcp = json.loads(pathlib.Path(argv[argv.index("--mcp-config") + 1]).read_text(encoding="utf-8"))
+servers = mcp["mcpServers"]
 if log := os.environ.get("FAKE_CLAUDE_LOG"):
-    pathlib.Path(log).write_text(json.dumps({"argv": argv, "cwd": os.getcwd()}), encoding="utf-8")
+    record = {"argv": argv, "cwd": os.getcwd(), "servers": servers}
+    pathlib.Path(log).write_text(json.dumps(record), encoding="utf-8")
 if mode == "sleep":
     time.sleep(60)
 
@@ -83,7 +87,12 @@ elif "FEATURE" in prompt:
     calc.write_text(calc.read_text(encoding="utf-8") + extra, encoding="utf-8")
     answer = "Added bounded()."
 
-print(json.dumps({"type": "system", "subtype": "init"}))
+if servers:  # Serena keeps its notes on a project in the project's folder
+    pathlib.Path(".serena").mkdir()
+    pathlib.Path(".serena/project.yml").write_text("x: 1\n", encoding="utf-8")
+status = "failed" if mode == "mcp_failed" else "connected"
+started = [{"name": name, "status": status} for name in servers]
+print(json.dumps({"type": "system", "subtype": "init", "mcp_servers": started}))
 tool_use = {"type": "tool_use", "name": "Edit", "input": {}}
 print(json.dumps({"type": "assistant", "message": {"content": [tool_use, {"type": "text"}]}}))
 print(

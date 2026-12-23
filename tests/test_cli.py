@@ -92,9 +92,3 @@ def test_check_config_counts_private_without_naming(tmp_path):
     assert "private repos: 1" in result.output
     assert "hush-hush" not in result.output
     assert "nowhere" not in result.output
-
-
-def test_later_phase_commands_say_so():
-    result = runner.invoke(app, ["serve", "--profile", "agents"])
-    assert result.exit_code == 2
-    assert "Phase 5" in result.output

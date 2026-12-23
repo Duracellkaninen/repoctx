@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -15,7 +16,14 @@ from typing import Annotated, Any
 import typer
 
 from repoctx import privacy
-from repoctx.config import Config, RepoConfig, load_config, load_repos
+from repoctx.config import (
+    Config,
+    RepoConfig,
+    load_config,
+    load_repos,
+    resolve_config_path,
+    resolve_repos_path,
+)
 from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
 from repoctx.evals import grading, judge, mining, preflight, retrieval, reword, runner
 from repoctx.evals import report as report_mod
@@ -39,6 +47,10 @@ ConfigOpt = Annotated[
 ]
 
 
+def _config_option(ctx: typer.Context) -> Path | None:
+    return ctx.find_root().params.get("config")
+
+
 def _cfg(ctx: typer.Context) -> Config:
     if ctx.obj is None:
         ctx.obj = load_config(None)
@@ -47,7 +59,8 @@ def _cfg(ctx: typer.Context) -> Config:
 
 @app.callback()
 def main(ctx: typer.Context, config: ConfigOpt = None) -> None:
-    ctx.obj = load_config(config)
+    if ctx.invoked_subcommand != "serve":  # it runs in other folders and loads its own
+        ctx.obj = load_config(config)
 
 
 # ---------------------------------------------------------------- costs
@@ -545,19 +558,9 @@ def search_cmd(
         repos = [registry.get(repo)] if repo else registry.visible()
         if at and not repo:
             raise ValueError("--at needs --repo")
-        hits = []
-        modes = set()
+        commit = walker.resolve_commit(repos[0].path, at) if at else None
         encode_query = embed.QueryEncoder(cfg.embed)
-        for r in repos:
-            commit = walker.resolve_commit(r.path, at) if at else None
-            path = store.index_path(r, cfg.data_dir, commit)
-            if not repo and not path.exists():
-                continue
-            with hybrid.open_search(cfg, r, encode_query, commit) as s:
-                hits += [(r.name, n, h) for n, h in enumerate(s.run(query, k))]
-                modes.add(s.mode)
-                if s.note:
-                    typer.echo(f"{r.name}: {s.note}", err=True)
+        found = hybrid.search_repos(cfg, repos, query, k, encode_query, commit)
     except (
         privacy.PrivacyError,
         ValueError,
@@ -567,14 +570,11 @@ def search_cmd(
     ) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
-    if not modes:
-        typer.echo("No repo is indexed yet; run `repoctx index <repo>` first.", err=True)
-        raise typer.Exit(1)
-    # Scores of different modes can't be compared, so then the repos take turns.
-    hits.sort(key=lambda x: (x[1], x[0]) if len(modes) > 1 else -x[2].score)
-    if not hits:
+    for note in found.notes:
+        typer.echo(note, err=True)
+    if not found.hits:
         typer.echo("No results.")
-    for n, (name, _, h) in enumerate(hits[:k], 1):
+    for n, (name, h) in enumerate(found.hits, 1):
         prefix = "" if repo else f"{name}:"
         typer.echo(
             f"{n:>2}. {prefix}{h.path}:{h.start_line}-{h.end_line}  "
@@ -582,6 +582,48 @@ def search_cmd(
         )
         if full:
             typer.echo("\n".join(f"    {line}" for line in h.text.split("\n")) + "\n")
+
+
+# ---------------------------------------------------------------- MCP server
+
+
+@app.command()
+def serve(
+    ctx: typer.Context,
+    profile: Annotated[
+        str, typer.Option(help="agents (shareable repos only) or local.")
+    ] = "agents",
+    repo: Annotated[
+        str | None, typer.Option("--repo", "-r", help="Serve only this repo (default: all).")
+    ] = None,
+    at: Annotated[
+        str | None, typer.Option("--at", help="Serve the index and wiki of a commit.")
+    ] = None,
+    repos_file: ReposOpt = None,
+) -> None:
+    """Start the MCP server on stdin and stdout. Coding agents start it themselves: docs/mcp.md."""
+    from repoctx import mcp_server  # here, because loading the MCP package takes a second
+
+    repos_path = resolve_repos_path(repos_file)
+    try:
+        # An agent starts this in its own folder, where config.yaml may be another program's.
+        cfg = load_config(_config_option(ctx), repos_path.parent)
+        registry = privacy.RepoRegistry(
+            load_repos(repos_path).repos, privacy.Profile.from_name(profile, cfg)
+        )
+        if at and not repo:
+            raise ValueError("--at needs --repo")
+        commit = None
+        if repo:
+            only = registry.get(repo)
+            registry = privacy.RepoRegistry([only], registry.profile)
+            commit = walker.resolve_commit(only.path, at) if at else None
+        folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
+        server = mcp_server.create_server(cfg, registry, commit=commit, folder=folder)
+    except (privacy.PrivacyError, ValueError, FileNotFoundError, walker.WalkError) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    server.run()
 
 
 # ---------------------------------------------------------------- smoke test
@@ -812,6 +854,19 @@ def _run_line(rec: dict) -> str:
     return ", ".join(parts)
 
 
+def _check_eval_data(cfg: Config, tasks: list[ResolvedTask]) -> None:
+    """The agent needs each repo's index and wiki at the cutoff, or the runs would be wasted."""
+    missing = []
+    for repo, cutoff in {rt.repo.name: (rt.repo, rt.cutoff) for rt in tasks}.values():
+        if not store.index_path(repo, cfg.data_dir, cutoff).exists():
+            missing.append(f"repoctx index {repo.name} --at {cutoff[:12]}")
+        if not (wiki_render.wiki_dir(repo, cfg.data_dir, cutoff) / "overview.md").exists():
+            missing.append(f"repoctx wiki build {repo.name} --at {cutoff[:12]}")
+    if missing:
+        typer.echo("Run these first:\n  " + "\n  ".join(missing), err=True)
+        raise typer.Exit(1)
+
+
 @eval_app.command("run")
 def eval_run(
     ctx: typer.Context,
@@ -873,6 +928,13 @@ def eval_run(
         f"{len(todo)} to run (model {ec.model or 'default'}, max {ec.max_turns} turns, "
         f"timeout {ec.timeout_s}s, checkouts in {runner.work_dir(ec)})"
     )
+    values = {
+        "python": sys.executable,
+        "repos_file": str(resolve_repos_path(repos_file).resolve()),
+        "config_file": str(p.resolve()) if (p := resolve_config_path(_config_option(ctx))) else "",
+    }
+    if "{cutoff}" in mcp_config.read_text(encoding="utf-8"):  # repoctx is one of the servers
+        _check_eval_data(_cfg(ctx), [rt for rt, _ in todo])
     if dry_run:
         for rt, n in todo:
             typer.echo(f"  {rt.id} r{n}  [{rt.task.type}, {rt.repo.name} @ {rt.checkout[:10]}]")
@@ -885,7 +947,15 @@ def eval_run(
     for i, (rt, n) in enumerate(todo, 1):
         typer.echo(f"[{i}/{len(todo)}] {cond} {rt.id} r{n} ... ", nl=False)
         rec = runner.run_task(
-            ec, rt, cond, n, runs_dir=runs_dir, mcp_dir=mcp_dir, version=version, keep=keep
+            ec,
+            rt,
+            cond,
+            n,
+            runs_dir=runs_dir,
+            mcp_dir=mcp_dir,
+            mcp_values=values,
+            version=version,
+            keep=keep,
         )
         typer.echo(_run_line(rec))
         if rec["status"] == runner.INTERRUPTED:
@@ -1183,25 +1253,3 @@ def eval_report(
         retrieval.load_results(retrieval_file),
     )
     typer.echo(f"Wrote {path} ({len(records)} runs)")
-
-
-# ---------------------------------------------------------------- later phases
-
-_LATER = {
-    "serve": 5,
-}
-
-
-def _not_yet(name: str, phase: int, target: typer.Typer = app, prefix: str = "") -> None:
-    def cmd() -> None:
-        typer.echo(f"`repoctx {prefix}{name}` is not implemented yet (Phase {phase}).", err=True)
-        raise typer.Exit(2)
-
-    cmd.__doc__ = f"(Phase {phase}, not implemented yet)"
-    target.command(
-        name, context_settings={"allow_extra_args": True, "ignore_unknown_options": True}
-    )(cmd)
-
-
-for _name, _phase in _LATER.items():
-    _not_yet(_name, _phase)

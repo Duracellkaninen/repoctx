@@ -12,7 +12,9 @@ from repoctx.config import SearchConfig
 from repoctx.search.hits import Hit
 
 
-def rank(con: sqlite3.Connection, vector: bytes, model: str, cfg: SearchConfig) -> list[Hit]:
+def rank(
+    con: sqlite3.Connection, vector: bytes, model: str, cfg: SearchConfig, path_prefix: str = ""
+) -> list[Hit]:
     """All chunks that have a vector, best first. Needs `embed.with_vectors`."""
     rows = con.execute(
         """
@@ -22,11 +24,11 @@ def rank(con: sqlite3.Connection, vector: bytes, model: str, cfg: SearchConfig) 
               FROM vec.embeddings e
               CROSS JOIN chunks c ON c.embed_hash = e.hash  -- CROSS: read the vectors in order
               JOIN files f ON f.id = c.file_id
-              WHERE e.model = ?
+              WHERE e.model = ? AND substr(f.path, 1, length(?)) = ?
               ORDER BY score DESC, c.id LIMIT 1000) m
         JOIN chunks c ON c.id = m.id JOIN files f ON f.id = c.file_id
         ORDER BY m.score DESC, c.id
         """,
-        (vector, cfg.dense_test_factor, model),
+        (vector, cfg.dense_test_factor, model, path_prefix, path_prefix),
     )
     return [Hit(*r) for r in rows]

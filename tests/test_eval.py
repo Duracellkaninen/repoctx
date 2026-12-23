@@ -10,10 +10,12 @@ import yaml
 from typer.testing import CliRunner
 
 from repoctx.cli import app
-from repoctx.config import EvalConfig, load_repos
+from repoctx.config import EvalConfig, load_config, load_repos
 from repoctx.evals import grading, judge, report, retrieval, reword, runner
 from repoctx.evals.tasks import Task, TaskFileError, load_tasks, resolve_task, validate_all
+from repoctx.index import store
 from repoctx.privacy import AGENTS, PrivacyError, RepoRegistry
+from repoctx.wiki import render
 
 from .conftest import PROJECT_ROOT
 from .gitrepo import Repo
@@ -531,6 +533,83 @@ def test_eval_run_dry_run_and_errors(proj):
     assert not Path("eval/runs").exists()
     assert cli.invoke(app, ["eval", "run", "--cond", "Z"]).exit_code == 1
     assert cli.invoke(app, ["eval", "run", "--cond", "A", "--task", "nope"]).exit_code == 1
+
+
+# ---------------------------------------------------------------- conditions with MCP servers
+
+
+def test_mcp_configs_of_the_conditions():
+    a, b, c, d = (runner.mcp_servers(PROJECT_ROOT / "eval" / "mcp" / f"{x}.json") for x in "ABCD")
+    assert a == {} and list(b) == ["serena"] and list(c) == ["repoctx"] and d == {**b, **c}
+    args = " ".join(c["repoctx"]["args"])
+    assert "--profile agents" in args and "--repo {repo} --at {cutoff}" in args
+
+
+@pytest.fixture
+def cond_c(proj, monkeypatch):
+    folder = Path("eval/mcp")
+    folder.mkdir(parents=True, exist_ok=True)
+    text = (PROJECT_ROOT / "eval" / "mcp" / "C.json").read_text(encoding="utf-8")
+    (folder / "C.json").write_text(text, encoding="utf-8")
+    log = proj.tmp / "claude.log"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    return log
+
+
+def add_eval_data(cutoff: str) -> None:
+    repo = registry().get("calc")
+    data = load_config(None).data_dir
+    store.build_index(repo, store.index_path(repo, data, cutoff), commit=cutoff, full=True)
+    wiki = render.wiki_dir(repo, data, cutoff)
+    wiki.mkdir()
+    (wiki / "overview.md").write_text("# calc\n", encoding="utf-8")
+
+
+def test_condition_c_serves_the_repo_at_its_cutoff(proj, cond_c):
+    add_eval_data(proj.c0)
+    result = cli.invoke(app, ["eval", "run", "--cond", "C", "--task", "calc-bf-01"])
+    assert result.exit_code == 0, result.output
+    [rec] = runner.load_records()
+    assert rec["passed"] is True and rec["claude"]["mcp_servers"] == {"repoctx": "connected"}
+    seen = json.loads(cond_c.read_text(encoding="utf-8"))
+    server = seen["servers"]["repoctx"]
+    assert server["command"] == sys.executable
+    args = server["args"]
+    assert (args[args.index("--repo") + 1], args[args.index("--at") + 1]) == ("calc", proj.c0)
+    assert Path(args[args.index("--repos") + 1]) == Path("repos.yaml").resolve()
+    assert Path(server["env"]["REPOCTX_CONFIG"]) == Path("config.yaml").resolve()
+    allowed = seen["argv"][seen["argv"].index("--allowedTools") + 1].split(",")
+    assert allowed == [*load_config(None).eval.allowed_tools, "mcp__repoctx"]
+    # The agent can't see the config in its checkout, and Serena's files aren't its work.
+    config = Path(seen["argv"][seen["argv"].index("--mcp-config") + 1])
+    assert Path(seen["cwd"]) not in config.parents
+    patch = Path("eval/runs/C/calc-bf-01.r1.patch").read_text(encoding="utf-8")
+    assert "a + b" in patch and ".serena" not in patch
+
+
+def test_condition_c_needs_an_index_and_a_wiki(proj, cond_c):
+    result = cli.invoke(app, ["eval", "run", "--cond", "C"])
+    assert result.exit_code == 1 and not cond_c.exists()
+    assert f"repoctx index calc --at {proj.c0[:12]}" in result.output
+    assert f"repoctx wiki build calc --at {proj.c0[:12]}" in result.output
+
+
+def test_a_run_without_its_mcp_server_does_not_count(proj, cond_c, monkeypatch):
+    add_eval_data(proj.c0)
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "mcp_failed")
+    result = cli.invoke(app, ["eval", "run", "--cond", "C", "--task", "calc-qa-01"])
+    assert result.exit_code == 2 and "MCP server not available: repoctx" in result.output
+    assert runner.load_records() == []
+
+
+def test_condition_a_is_unchanged_by_the_mcp_support(proj, monkeypatch):
+    template = runner.mcp_config_path("A")
+    assert runner.fill_mcp_config(template, proj.tmp / "x.json", {}) == template
+    argv = runner.claude_argv(load_config(None).eval, "p", template)
+    assert "mcp__" not in " ".join(argv)
+    template.write_text('{"mcpServers": {"x": {"command": "{nope}"}}}', encoding="utf-8")
+    with pytest.raises(runner.RunSetupError, match="nope"):
+        runner.fill_mcp_config(template, proj.tmp / "x.json", {})
 
 
 # ---------------------------------------------------------------- grading and report

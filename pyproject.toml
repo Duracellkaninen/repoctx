@@ -15,6 +15,7 @@ dependencies = [
     "tree-sitter-javascript>=0.25",
     "sqlite-vec>=0.1.9",
     "tokenizers>=0.22",
+    "mcp>=2.4",
 ]
 
 [project.scripts]

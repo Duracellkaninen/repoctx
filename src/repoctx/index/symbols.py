@@ -39,6 +39,17 @@ def find_symbol(con: sqlite3.Connection, name: str, limit: int = 20) -> list[Sym
     return [SymbolHit(*r) for r in rows]
 
 
+def similar_names(con: sqlite3.Connection, name: str, limit: int = 10) -> list[str]:
+    """Defined names that contain the last part of `name`, in any case; the shortest come first."""
+    bare = name.rsplit(".", 1)[-1].lower()
+    rows = con.execute(
+        "SELECT DISTINCT qualified FROM definitions WHERE instr(lower(name), ?) > 0"
+        " ORDER BY length(qualified), qualified LIMIT ?",
+        (bare, limit),
+    )
+    return [q for (q,) in rows] if bare else []
+
+
 def most_used(con: sqlite3.Connection, limit: int = 50) -> list[Usage]:
     """Defined names by how often non-test code mentions them."""
     rows = con.execute(

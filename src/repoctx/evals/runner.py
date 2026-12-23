@@ -38,6 +38,7 @@ MCP_DIR = Path("eval/mcp")
 RUNS_DIR = Path("eval/runs")
 OUTPUT_TAIL_CHARS = 4000
 INTERRUPTED = "interrupted"  # not a real attempt: never saved, so the run is retried
+_MCP_OK = {"connected", "pending"}
 SNAPSHOT_BRANCH = "main"
 _SNAPSHOT_MARKER = "repoctx-snapshot"
 
@@ -54,8 +55,33 @@ def mcp_config_path(cond: str, mcp_dir: Path = MCP_DIR) -> Path:
     path = mcp_dir / f"{cond}.json"
     if not path.exists():
         raise FileNotFoundError(f"no MCP config for condition {cond!r}: {path}")
-    json.loads(path.read_text(encoding="utf-8"))  # must be valid JSON
+    mcp_servers(path)  # must be valid JSON
     return path
+
+
+def mcp_servers(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))["mcpServers"]
+
+
+def fill_mcp_config(template: Path, out: Path, values: dict[str, str]) -> Path:
+    """Replaces `{name}` in the strings of a config; returns `template` if there is none."""
+
+    def fill(x: Any) -> Any:
+        if isinstance(x, dict):
+            return {k: fill(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [fill(v) for v in x]
+        return x.format(**values) if isinstance(x, str) else x
+
+    raw = json.loads(template.read_text(encoding="utf-8"))
+    try:
+        filled = fill(raw)
+    except KeyError as e:
+        raise RunSetupError(f"{template}: unknown placeholder {e}") from None
+    if filled == raw:
+        return template
+    out.write_text(json.dumps(filled, indent=2) + "\n", encoding="utf-8")
+    return out
 
 
 def run_stem(task_id: str, repeat: int) -> str:
@@ -158,8 +184,9 @@ def verify_history(run_dir: Path, src: Path, checkout: str, forbidden: list[str]
 
 
 def _tree_of_worktree(run_dir: Path) -> str:
-    """Tree id of the working tree (tracked + untracked, minus ignored). Leaves the index clean."""
-    mining._git(run_dir, "add", "-A")
+    """Tree id of the working tree (tracked + untracked, minus ignored). Leaves the index clean.
+    Serena's own folder is left out, because it isn't the agent's work."""
+    mining._git(run_dir, "add", "-A", "--", ".", ":(exclude).serena")
     tree = mining._git(run_dir, "write-tree").strip()
     mining._git(run_dir, "reset", "-q")
     return tree
@@ -213,6 +240,8 @@ def run_shell(
 
 
 def claude_argv(ec: EvalConfig, prompt: str, mcp_config: Path) -> list[str]:
+    # Without a permission prompt to answer, every tool that may be used has to be allowed here.
+    allowed = [*ec.allowed_tools, *(f"mcp__{name}" for name in mcp_servers(mcp_config))]
     argv = [
         *ec.claude_cmd,
         "-p",
@@ -234,8 +263,8 @@ def claude_argv(ec: EvalConfig, prompt: str, mcp_config: Path) -> list[str]:
         argv += ["--effort", ec.effort]
     if ec.setting_sources:
         argv += ["--setting-sources", ec.setting_sources]
-    if ec.allowed_tools:
-        argv += ["--allowedTools", ",".join(ec.allowed_tools)]
+    if allowed:
+        argv += ["--allowedTools", ",".join(allowed)]
     if ec.disallowed_tools:
         argv += ["--disallowedTools", ",".join(ec.disallowed_tools)]
     return argv
@@ -320,6 +349,19 @@ def interruption(path: Path, result: dict[str, Any] | None, timed_out: bool) -> 
             resets = datetime.fromtimestamp(info["resetsAt"]).astimezone()
             return f"{reason} [limit resets {resets:%Y-%m-%d %H:%M}]"
     return reason
+
+
+def mcp_status(path: Path) -> dict[str, str]:
+    """How each MCP server was doing when the session started, such as `connected` or `failed`."""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if '"init"' in line:
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if obj.get("type") == "system" and obj.get("subtype") == "init":
+                return {s["name"]: s["status"] for s in obj.get("mcp_servers") or []}
+    return {}
 
 
 def rate_limits(path: Path) -> list[dict[str, Any]]:
@@ -472,6 +514,7 @@ def run_task(
     *,
     runs_dir: Path = RUNS_DIR,
     mcp_dir: Path = MCP_DIR,
+    mcp_values: dict[str, str] | None = None,
     version: str | None = None,
     keep: bool = False,
 ) -> dict[str, Any]:
@@ -481,7 +524,15 @@ def run_task(
     out_dir.mkdir(parents=True, exist_ok=True)
     transcript = out_dir / f"{stem}.transcript.jsonl"
     patch_file = out_dir / f"{stem}.patch"
-    mcp_config = mcp_config_path(cond, mcp_dir)
+    root = work_dir(ec)
+    run_dir = root / "runs" / cond / stem
+    run_dir.parent.mkdir(parents=True, exist_ok=True)
+    # The filled-in config is next to the checkout, so the agent's own files are the same for all.
+    mcp_config = fill_mcp_config(
+        mcp_config_path(cond, mcp_dir),
+        run_dir.with_name(f"{stem}.mcp.json"),
+        {"repo": rt.repo.name, "cutoff": rt.cutoff, **(mcp_values or {})},
+    )
     argv = claude_argv(ec, task.prompt, mcp_config)
     record: dict[str, Any] = {
         "task": task.id,
@@ -506,8 +557,6 @@ def run_task(
         "transcript_file": transcript.name,
         "patch_file": patch_file.name,
     }
-    root = work_dir(ec)
-    run_dir = root / "runs" / cond / stem
     try:
         snapshot = ensure_snapshot(rt.repo.path, rt.checkout, root)
         prepare_run_dir(snapshot, run_dir)
@@ -543,8 +592,14 @@ def run_task(
             "models": sorted(((result or {}).get("modelUsage") or {}).keys()),
             "permission_denials": len((result or {}).get("permission_denials") or []),
             "tokens": token_summary(result),
+            "mcp_servers": (servers := mcp_status(transcript)),
         }
-        if reason := interruption(transcript, result, timed_out):
+        reason = interruption(transcript, result, timed_out)
+        # A run without the condition's tools would count as that condition, but measure another.
+        # "pending" is fine: the tools arrive once a slow server is ready.
+        missing = [s for s in mcp_servers(mcp_config) if servers.get(s) not in _MCP_OK]
+        if reason or missing:
+            reason = reason or f"MCP server not available: {', '.join(missing)}"
             record["status"] = INTERRUPTED
             record["error"] = reason
             return record

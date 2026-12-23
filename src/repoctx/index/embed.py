@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -120,12 +121,14 @@ class QueryEncoder:
     def __init__(self, cfg: EmbedConfig):
         self.cfg = cfg
         self._model = None
+        self._loading = threading.Lock()  # the MCP server runs searches at the same time
 
     def __call__(self, query: str) -> bytes:
         from repoctx.index import encoder
 
-        if self._model is None:
-            self._model = encoder.load_model(self.cfg.model_id, self.cfg.revision, "cpu")
+        with self._loading:
+            if self._model is None:
+                self._model = encoder.load_model(self.cfg.model_id, self.cfg.revision, "cpu")
         prompt = self.cfg.query_prompt + query
         [(_, [vector])] = encoder.encode(self._model, [prompt], max_texts=1, max_chars=1)
         return vector

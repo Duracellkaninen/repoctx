@@ -3,6 +3,7 @@
 Lookup order for each file: explicit path argument, then an environment variable
 (REPOCTX_CONFIG / REPOCTX_REPOS), then ./config.yaml / ./repos.yaml.
 config.yaml is optional (defaults apply); repos.yaml is required by commands that use repos.
+`repoctx serve` runs in other folders, so it looks for config.yaml next to its repos.yaml.
 """
 
 from __future__ import annotations
@@ -350,18 +351,18 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
-def resolve_config_path(path: Path | str | None = None) -> Path | None:
+def resolve_config_path(path: Path | str | None = None, folder: Path = Path()) -> Path | None:
     if path is not None:
         return Path(path)
     if env := os.environ.get(CONFIG_ENV):
         return Path(env)
-    default = Path("config.yaml")
+    default = folder / "config.yaml"
     return default if default.exists() else None
 
 
-def load_config(path: Path | str | None = None) -> Config:
+def load_config(path: Path | str | None = None, folder: Path = Path()) -> Config:
     """Load config.yaml; missing file means all defaults. REPOCTX_DATA_DIR overrides data_dir."""
-    resolved = resolve_config_path(path)
+    resolved = resolve_config_path(path, folder)
     data: dict[str, Any] = {}
     if resolved is not None:
         if not resolved.exists():
@@ -372,13 +373,12 @@ def load_config(path: Path | str | None = None) -> Config:
     return Config.model_validate(data)
 
 
+def resolve_repos_path(path: Path | str | None = None) -> Path:
+    return Path(path or os.environ.get(REPOS_ENV) or "repos.yaml")
+
+
 def load_repos(path: Path | str | None = None) -> ReposFile:
-    if path is not None:
-        resolved = Path(path)
-    elif env := os.environ.get(REPOS_ENV):
-        resolved = Path(env)
-    else:
-        resolved = Path("repos.yaml")
+    resolved = resolve_repos_path(path)
     if not resolved.exists():
         raise FileNotFoundError(
             f"repos file not found: {resolved} (copy repos.example.yaml to repos.yaml and edit it)"

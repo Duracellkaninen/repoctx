@@ -1,0 +1,86 @@
+# Using repoctx from a coding agent
+
+`repoctx serve` is an MCP server: a small program that your coding agent starts by itself and asks for things. It runs on your computer, only reads, and answers from the indexes and wikis you made before.
+
+| Tool | What the agent gets |
+|---|---|
+| `search_code` | The pieces of code that match a question or a name, best first |
+| `find_symbol` | Where a function, class or type is defined |
+| `read_chunk` | The exact source of a search result or of a range of lines |
+| `repo_overview` | What the repo does, how it's organised and where to look |
+| `package_summary` | Notes on one folder or file |
+| `conventions` | How code is written in this repo |
+| `internal_api` | The helpers that the repo uses most, with examples |
+| `list_repos` | Which repos there are |
+
+`repo_overview`, `package_summary`, `conventions` and `internal_api` read the wiki. The other tools only need an index.
+
+## 1. Prepare a repo
+
+Add the repo to `repos.yaml` and mark it `privacy: shareable` if your agent may see its code. Then, in the repoctx folder:
+
+```
+repoctx index my-repo
+repoctx embed my-repo          # optional: also search by meaning
+repoctx wiki build my-repo     # optional: written by Claude, shows the cost first
+```
+
+Run `repoctx index my-repo` again after bigger changes; it only reads files that changed.
+
+## 2. Register the server
+
+Use full paths, because the agent starts the server in its own folder. Replace `<repoctx>` with the folder that repoctx is in. On macOS and Linux the program is `<repoctx>/.venv/bin/repoctx`.
+
+### Claude Code
+
+```
+claude mcp add --scope user repoctx -- <repoctx>\.venv\Scripts\repoctx.exe serve --profile agents --repos <repoctx>\repos.yaml
+```
+
+`--scope user` makes it available in all your projects. `claude mcp list` should then show `repoctx` as connected. In a session, `/mcp` lists its tools. Claude Code asks before it uses a tool for the first time; to allow them all, add `mcp__repoctx` to `permissions.allow` in `~/.claude/settings.json`.
+
+To remove it: `claude mcp remove --scope user repoctx`.
+
+### Cursor
+
+Put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project). In JSON, write `\\` for each `\` in a Windows path.
+
+```json
+{
+  "mcpServers": {
+    "repoctx": {
+      "type": "stdio",
+      "command": "<repoctx>\\.venv\\Scripts\\repoctx.exe",
+      "args": ["serve", "--profile", "agents", "--repos", "<repoctx>\\repos.yaml"]
+    }
+  }
+}
+```
+
+## Good to know
+
+- **Which repo:** if you work inside an indexed repo (or a git worktree of it), the tools use that one. Elsewhere, search covers all repos.
+- **Settings:** the server uses the `config.yaml` next to the `repos.yaml` you pass.
+- **The first search is slow** in a repo with embeddings: about 15 seconds, while the model loads. It then takes about 2.5 GB of memory until the session ends. To avoid both, set `search: {mode: bm25}` in `config.yaml`; search then only matches words.
+- **Age:** the index and wiki describe the code at the moment you made them. The tools tell the agent so, and which commit that was.
+
+## Private repos
+
+With `--profile agents`, repos that aren't marked `shareable` don't exist: they aren't listed, searched or read, and asking for one by name gives the same answer as asking for a repo that was never there. This holds whatever `config.yaml` says.
+
+What a tool returns becomes part of the agent's conversation, so it goes to the company behind the model. **Never register `--profile local` with Claude Code, Cursor or Codex.** That profile shows private repos and is only for a model that runs on your own computer. It also needs `mcp: {expose_private: true}` in `config.yaml`.
+
+## Serena, for comparison
+
+[Serena](https://github.com/oraios/serena) is another MCP server for code. It finds definitions and uses through language servers, and has no search by meaning and no written notes. The eval compares both. To install it (needs [uv](https://docs.astral.sh/uv/)):
+
+```
+uv tool install -p 3.13 serena-agent
+serena init
+claude mcp add --scope user serena -- serena start-mcp-server --context claude-code --project-from-cwd
+```
+
+- It downloads a language server the first time you use a language. TypeScript also needs Node.js, and Go needs `gopls`.
+- It opens a dashboard in your browser at every start. Add `--open-web-dashboard false` to stop that.
+- It sends anonymous usage statistics. Set the environment variable `SERENA_USAGE_REPORTING=false` to stop that.
+- It creates a `.serena` folder in each project.

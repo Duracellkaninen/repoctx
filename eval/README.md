@@ -9,7 +9,7 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 | `tasks/*.yaml` | The 47 curated tasks. `tasks/_templates/` has one template per type |
 | `tasks/_drafts/` | Reserve tasks that weren't picked; some prompts are still TODO. Folders starting with `_` are skipped |
 | `preflight/<task>.json` | Pre-flight results (gitignored) |
-| `mcp/<cond>.json` | MCP config per condition (A = none; B, C, D come in Phase 5) |
+| `mcp/<cond>.json` | MCP config per condition. `{repo}`, `{cutoff}` and the like are filled in for each run |
 | `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
 | `grades.jsonl` | Blind QA grades, with who gave each one |
 | `judgements.jsonl` | The Claude grader's verdicts and reasons |
@@ -22,6 +22,9 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 2. Write tasks in `eval/tasks/`, then check them with `repoctx eval validate`.
 3. `repoctx eval preflight`: for each bug-fix or convention task with a fix commit, run its check without an agent, twice. With only the fix's tests applied it must **fail**; on the fix commit it must **pass**. This costs local CPU only, so run it before spending Claude usage. Results are cached until the task or the repo's setup changes.
 4. `repoctx eval run --cond A`: run the baseline (add `--repeat 2` to run each task twice). It stops when Claude Code can't make a real attempt (usage limit, sign-in, network) and doesn't save that run; run the same command again to continue. To save time, `--type qa` can run next to `--type bugfix` and `--type convention` in a second terminal. Use the same split for every condition, since it affects the measured times.
+   - Conditions C and D need each repo's index, embeddings and wiki at its cutoff: `repoctx index <repo> --at <cutoff>`, then the same with `embed` and `wiki build`. The server then reads everything from that commit, never from the working tree, which has the later fixes. For a bug fix, the agent's checkout is a bit newer than that, like in daily use.
+   - B and D need Serena ([how to install it](../docs/mcp.md#serena-for-comparison)).
+   - If an MCP server doesn't start, the run stops and isn't saved, because it would measure another condition.
 5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
    - `repoctx eval grade` lets you grade whatever it left open.
    - `repoctx eval grade --check 5` lets you grade 5 random answers yourself without seeing its grades. The report shows how often you agreed. Keep `judge_model` and `judge_effort` the same for every condition.

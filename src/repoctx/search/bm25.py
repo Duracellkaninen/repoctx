@@ -40,7 +40,9 @@ def fts_query(terms: list[str]) -> str:
     return " OR ".join(f'"{t}"' for t in terms)  # quoted, so nothing is read as FTS syntax
 
 
-def rank(con: sqlite3.Connection, query: str, cfg: SearchConfig) -> list[Hit]:
+def rank(
+    con: sqlite3.Connection, query: str, cfg: SearchConfig, path_prefix: str = ""
+) -> list[Hit]:
     """Chunks that contain at least one of the query's words, best first."""
     terms = query_terms(query)
     if not terms:
@@ -53,8 +55,12 @@ def rank(con: sqlite3.Connection, query: str, cfg: SearchConfig) -> list[Hit]:
         FROM (SELECT rowid, bm25(chunks_fts, ?, ?, ?, ?) AS score
               FROM chunks_fts WHERE chunks_fts MATCH ?) m
         JOIN chunks c ON c.id = m.rowid JOIN files f ON f.id = c.file_id
+        WHERE substr(f.path, 1, length(?)) = ?
         ORDER BY score DESC, c.id LIMIT 1000
         """,
-        (cfg.test_factor, w.text, w.terms, w.symbol, w.path, fts_query(terms)),
+        (
+            *(cfg.test_factor, w.text, w.terms, w.symbol, w.path, fts_query(terms)),
+            *(path_prefix, path_prefix),
+        ),
     )
     return [Hit(*r) for r in rows]

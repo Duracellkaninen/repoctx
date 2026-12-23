@@ -193,6 +193,16 @@ def test_hybrid_finds_what_either_search_finds(repos, model):
     assert "net/client.py" not in run("search", "Read banana", "-r", "open", "--mode", "bm25")
 
 
+def test_search_by_meaning_in_one_folder(repos, model):
+    run("embed", "open")
+    cfg, r = load_config(None), load_repos(None).get("open")
+    for mode in ("dense", "hybrid"):
+        cfg.search = SearchConfig(mode=mode)
+        with hybrid.open_search(cfg, r, embed.QueryEncoder(cfg.embed)) as s:
+            assert {h.path.split("/")[0] for h in s.run("how do we retry", 9)} == {"net", "web"}
+            assert {h.path for h in s.run("how do we retry", 9, "web/")} == {"web/parse.go"}
+
+
 def test_new_code_without_a_vector_is_still_found_and_mentioned(repos, model):
     run("embed", "open")
     repos.write("new.py", "def brand_new_thing():\n    pass\n")
