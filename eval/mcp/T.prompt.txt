@@ -1,0 +1,3 @@
+Use the repoctx tools first when you need to find or understand code in this repository. Use grep, or read files directly, when you already know where to look or when those tools don't give you what you need.
+
+When you change code, finish the whole change first and then run only the tests that find_tests gives for the files you changed, once. If they pass, stop: don't run them again, don't run other tests and don't write scripts to try it out. If something fails because of your change, fix it and run them again.

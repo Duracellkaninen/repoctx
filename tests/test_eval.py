@@ -917,3 +917,15 @@ def test_preflight_and_run_use_setup_steps(proj, monkeypatch):
     [rec] = runner.load_records()
     assert rec["status"] == "setup_failed"
     assert "looked for no-such.lock" in rec["setup"]["output_tail"]
+
+
+def test_turns_of_a_run_that_continued_are_added_up(tmp_path):
+    path = tmp_path / "t.jsonl"
+    results = [
+        {"type": "result", "num_turns": 48, "duration_ms": 431_000, "total_cost_usd": 1.07},
+        {"type": "result", "num_turns": 2, "duration_ms": 10_000, "total_cost_usd": 1.12},
+    ]
+    path.write_text("\n".join(json.dumps(r) for r in results), encoding="utf-8")
+    _, result, _ = runner.parse_transcript(path)
+    assert (result["num_turns"], result["duration_ms"]) == (50, 441_000)
+    assert result["total_cost_usd"] == 1.12  # this one already includes the first

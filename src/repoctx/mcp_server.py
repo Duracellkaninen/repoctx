@@ -27,10 +27,11 @@ from pydantic import Field
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig
 from repoctx.index import embed, encoder, store, symbols, walker
-from repoctx.search import hybrid
+from repoctx.search import hybrid, related_tests
 from repoctx.wiki import render
 
-MAX_CHUNK_LINES = 60  # per search result
+MAX_CHUNK_LINES = 40  # per search result
+FULL_RESULTS = 3  # the code of the first results is shown, the others only say where they are
 MAX_READ_LINES = 400
 MAX_PAGE_CHARS = 12_000  # longer package pages are shortened; about 3,000 tokens
 MAX_SYMBOLS = 30
@@ -75,10 +76,12 @@ class Library:
         registry: privacy.RepoRegistry,
         commit: str | None = None,
         folder: Path | None = None,
+        show_wiki: bool = False,
     ):
         self.cfg = cfg
         self.registry = registry
         self.commit = commit  # serve the index and wiki of this commit instead of the newest ones
+        self.show_wiki = show_wiki
         self.encode_query = embed.QueryEncoder(cfg.embed)
         repos = registry.visible()
         self.here = current_repo(repos, folder) if folder else None
@@ -109,7 +112,7 @@ class Library:
         return path.read_text(encoding="utf-8")
 
     def describe(self, repo: RepoConfig) -> str:
-        """One line: name, languages, what is indexed, whether there are notes."""
+        """One line: name, languages, what is indexed, and with the wiki, if there are notes."""
         languages = ", ".join(repo.languages) or "all languages"
         try:
             with store.open_index(self.index_path(repo)) as con:
@@ -119,6 +122,8 @@ class Library:
                 index += ", with any changes that weren't committed then"
         except store.IndexUnavailable:
             index = "not indexed"
+        if not self.show_wiki:
+            return f"{repo.name} ({languages}): {index}"
         notes = "no notes"
         info_file = self.wiki(repo) / "info.json"
         if info_file.is_file():
@@ -134,15 +139,18 @@ def instructions(lib: Library) -> str:
     notes = """
 - repo_overview and package_summary explain how the code is organised and where to look.
 - conventions and internal_api: read them before you write new code, to reuse what exists."""
-    if not any((lib.wiki(r) / "overview.md").is_file() for r in lib.registry.visible()):
+    if not lib.show_wiki or not any(
+        (lib.wiki(r) / "overview.md").is_file() for r in lib.registry.visible()
+    ):
         notes = ""  # don't send agents to tools that have nothing to say
     return f"""\
-Search and written notes for these code repositories:
+Search{" and written notes" if notes else ""} for these code repositories:
 {repos}
 
 Start here instead of searching and reading files one by one:
 - search_code finds code by what it does or by name, across a whole repo in one call.
-- find_symbol shows where a function, class or type is defined.{notes}
+- find_symbol shows where a function, class or type is defined.
+- find_tests gives the tests for the files you change, and the command that runs only those.{notes}
 
 They describe the code at the time it was indexed, so read a file before you edit it."""
 
@@ -200,11 +208,13 @@ def create_server(
     *,
     commit: str | None = None,
     folder: Path | None = None,
+    wiki: bool = False,
 ) -> MCPServer:
-    """`folder` is where the agent works; its repo is the default of the tools' `repo`."""
+    """`folder` is where the agent works; its repo is the default of the tools' `repo`. `wiki` adds
+    the tools that read the wiki: agents rarely used them, and each makes every request longer."""
     if not registry.visible():
         raise ValueError(f"profile {registry.profile.name!r} has no repos to serve")
-    lib = Library(cfg, registry, commit, folder)
+    lib = Library(cfg, registry, commit, folder, wiki)
     # The SDK logs failed calls at INFO, with the message; only log what's really broken.
     server = MCPServer(
         "repoctx", version=version("repoctx"), instructions=instructions(lib), log_level="WARNING"
@@ -231,9 +241,12 @@ def create_server(
         server.tool(annotations=_ANNOTATIONS, meta=_META, structured_output=False)(call)
         return call
 
+    def wiki_tool(func: Callable[..., str]) -> Callable[..., str]:
+        return tool(func) if wiki else func
+
     @tool
     def list_repos() -> str:
-        """List the repositories you can search, and which of them have written notes."""
+        """List the repositories you can search, and the commit each was indexed at."""
         lines = [
             f"- {lib.describe(r)}" + (" (current repo)" if r.name == lib.here else "")
             for r in registry.visible()
@@ -255,7 +268,8 @@ def create_server(
         for a question about behaviour, an error message, or a feature you need to change.
 
         Results show a method with its class line, and a class without the bodies of its methods.
-        For the exact source, use read_chunk or read the file.
+        The first three show their code, the others only their place. For the exact source, use
+        read_chunk or read the file.
         """
         repos = [lib.pick(repo)] if repo or lib.default else registry.visible()
         prefix = clean_path(path_prefix) if path_prefix else ""
@@ -267,17 +281,17 @@ def create_server(
             return f"Nothing found{where}. Try other words, or a name from the code."
         out = []
         for n, (name, h) in enumerate(found.hits, 1):
-            text, more = limited(h.text, MAX_CHUNK_LINES)
             place = f"{h.path}:{h.start_line}-{h.end_line}"
             if len(repos) > 1:
                 place = f"[{name}] {place}"
             what = f"{h.symbol} ({h.kind})" if h.symbol else h.kind
-            rest = f"\n[{more} more lines: use read_chunk]" if more else ""
-            out.append(
-                f"{n}. {place} | {what} | chunk_id {name}:{h.chunk_id} | score {h.score:.3g}"
-                f"\n{text}{rest}"
-            )
-        return "\n\n".join(out)
+            line = f"{n}. {place} | {what} | chunk_id {name}:{h.chunk_id}"
+            if n <= FULL_RESULTS:
+                text, more = limited(h.text, MAX_CHUNK_LINES)
+                rest = f"\n[{more} more lines: use read_chunk]" if more else ""
+                line += f"\n{text}{rest}\n"
+            out.append(line)
+        return "\n".join(out).rstrip()
 
     @tool
     def read_chunk(
@@ -371,6 +385,38 @@ def create_server(
         return "\n".join(out[:MAX_SYMBOLS]) + more
 
     @tool
+    def find_tests(
+        files: Annotated[
+            list[str], Field(min_length=1, description="The source files you change: `src/db.py`.")
+        ],
+        repo: Repo = None,
+    ) -> str:
+        """Find the tests that cover the source files you change, and the command that runs only
+        those. Call it once, when you know which files you'll change.
+        """
+        target = lib.pick(repo)
+        paths = [clean_path(f) for f in files]
+        with store.open_index(lib.index_path(target)) as con:
+            tests = related_tests.find(con, paths)
+        if not tests:
+            return f"No tests found for {', '.join(paths)}. search_code may still find some."
+        source = walker.Source(target.path, target.languages, commit)
+        run = related_tests.command(
+            [t.path for t in tests], paths, source.read_text, target.test_cmd
+        )
+        lines = [
+            f"- {t.path}" + (f" (uses {', '.join(t.uses[:5])})" if t.uses else "") for t in tests
+        ]
+        found = "Tests that cover this, most relevant first:\n" + "\n".join(lines)
+        if run is None:
+            return found
+        return (
+            f"{found}\n\nWhen your change is complete, run them from the top folder of the repo:\n"
+            f"{run}\nIf that passes, you're done testing. Run it again only after you changed "
+            "code; other options or filters show nothing new."
+        )
+
+    @wiki_tool
     def repo_overview(repo: Repo = None) -> str:
         """What a repo does, how it's organised, how its main flow runs, and which file to open for
         which kind of change. Call it once, when you start on a repo you don't know.
@@ -380,7 +426,7 @@ def create_server(
         listed = "\n".join(f"- {folder}{size}" for folder, size in packages)
         return f"{text}\n## Packages (for package_summary)\n\n{listed}" if heading else text
 
-    @tool
+    @wiki_tool
     def package_summary(
         package_path: Annotated[
             str, Field(description="A folder such as `src/router`, or a single file in it.")
@@ -413,14 +459,14 @@ def create_server(
         text = "\n\n".join(found)
         return text if len(text) <= MAX_PAGE_CHARS else _shortened(f"# {key}\n\n## Files\n{text}")
 
-    @tool
+    @wiki_tool
     def conventions(repo: Repo = None) -> str:
         """How code is written in a repo: patterns, error handling, naming, tests, commands. Call it
         before you write new code or tests there. Each rule names a file that shows it.
         """
         return lib.page(lib.pick(repo), "conventions.md")
 
-    @tool
+    @wiki_tool
     def internal_api(
         repo: Repo = None,
         filter: Annotated[

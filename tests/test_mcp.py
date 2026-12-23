@@ -13,22 +13,15 @@ from repoctx import mcp_server, privacy
 from repoctx.cli import app
 from repoctx.config import Config, RepoConfig, WikiConfig
 from repoctx.index import store, walker
+from repoctx.search import related_tests
 from repoctx.wiki import build, render, source
 from tests.gitrepo import Repo
 from tests.test_wiki import answer, count
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample_repo"
 AGENTS = privacy.Profile("agents", expose_private=False)
-TOOLS = {
-    "list_repos",
-    "search_code",
-    "read_chunk",
-    "find_symbol",
-    "repo_overview",
-    "package_summary",
-    "conventions",
-    "internal_api",
-}
+TOOLS = {"list_repos", "search_code", "read_chunk", "find_symbol", "find_tests"}
+WIKI_TOOLS = {"repo_overview", "package_summary", "conventions", "internal_api"}
 SECRETS = ("launch_codes", "open_the_vault", "sesame")
 cli = CliRunner()
 
@@ -94,27 +87,30 @@ class Agent:
 
 @pytest.fixture
 def agent(cfg, repos) -> Agent:
-    return Agent(cfg, repos)
+    return Agent(cfg, repos, wiki=True)
 
 
 # ---------------------------------------------------------------- what an agent sees first
 
 
-def test_tools_are_read_only_and_cheap_to_load(agent):
+@pytest.mark.parametrize("wiki", [False, True])
+def test_tools_are_read_only_and_cheap_to_load(cfg, repos, wiki):
     async def use(client):
         return (await client.list_tools()).tools, client.instructions
 
-    tools, instructions = agent.run(use)
-    assert {t.name for t in tools} == TOOLS
+    tools, instructions = Agent(cfg, repos, wiki=wiki).run(use)
+    expected = TOOLS | WIKI_TOOLS if wiki else TOOLS
+    assert {t.name for t in tools} == expected
     for t in tools:
         assert t.annotations.read_only_hint and not t.annotations.open_world_hint
         assert t.output_schema is None and t.meta == {"anthropic/alwaysLoad": True}
         assert t.name == "list_repos" or "repo" in t.input_schema["properties"]
     # They are part of every request that the agent makes, whether it uses them or not.
     size = sum(len(json.dumps([t.name, t.description, t.input_schema])) for t in tools)
-    assert size < 6000
+    assert size < (6500 if wiki else 4000)
     assert len(instructions) < 2000  # Claude Code cuts them off at 4,096
-    assert all(name in instructions for name in TOOLS - {"list_repos", "read_chunk"})
+    assert all(name in instructions for name in expected - {"list_repos", "read_chunk"})
+    assert wiki or not any(name in instructions for name in (*WIKI_TOOLS, "notes"))
     assert "- sample (all languages): indexed at commit " in instructions
 
 
@@ -125,9 +121,10 @@ def test_list_repos(cfg, repos, sample, agent):
     assert out.endswith(f"notes written at commit {commit}")
     assert str(sample.path) not in out and sample.path.as_posix() not in out
     new = RepoConfig(name="new", path=sample.path, privacy="shareable", languages=["go"])
-    out = Agent(cfg, [*repos, new], folder=sample.path).ask("list_repos")
+    out = Agent(cfg, [*repos, new], folder=sample.path, wiki=True).ask("list_repos")
     assert "(current repo)" in out.split("\n")[0]
     assert "- new (go): not indexed; no notes" in out
+    assert "notes" not in Agent(cfg, repos).ask("list_repos")
 
 
 # ---------------------------------------------------------------- code
@@ -137,8 +134,12 @@ def test_search_code(agent):
     out = agent.ask("search_code", query="wait longer after every failure", k=3)
     first = out.split("\n\n")[0]
     assert "app/retry.py:" in first and "RetryPolicy.wait (method) | chunk_id sample:" in first
-    assert "score " in first and "time.sleep(attempt * self.backoff_ms / 1000)" in out
+    assert "time.sleep(attempt * self.backoff_ms / 1000)" in out
     assert out.count("chunk_id") == 3
+    # Only the first three show code. The others are one line each, so they stay cheap.
+    out = agent.ask("search_code", query="handler path", k=20)
+    rest = out[out.index("\n4. ") + 1 :].split("\n")
+    assert all("chunk_id" in line for line in rest)
     assert "Nothing found" in agent.ask("search_code", query="zebra")
 
 
@@ -166,9 +167,9 @@ def test_long_results_are_cut_and_can_be_read_whole(cfg, tmp_path):
     add_index(cfg, config)
     agent = Agent(cfg, [config])
     out = agent.ask("search_code", query="pipeline", k=1)
-    assert "step_58 = 58" in out and "step_59" not in out
-    assert out.endswith("[16 more lines: use read_chunk]")
-    chunk_id = out.split("chunk_id ")[1].split(" ")[0]
+    assert "step_38 = 38" in out and "step_39" not in out
+    assert out.endswith("[36 more lines: use read_chunk]")
+    chunk_id = out.split("chunk_id ")[1].split()[0]
     whole = agent.ask("read_chunk", chunk_id=chunk_id)
     assert whole == f"a.py:1-76 (of 76 lines)\ndef pipeline():\n{body.rstrip()}"
 
@@ -299,7 +300,7 @@ def test_internal_api(cfg, tmp_path):
     config = RepoConfig(name="shop", path=repo.path, privacy="shareable")
     add_index(cfg, config)
     add_wiki(cfg, config)
-    agent = Agent(cfg, [config])
+    agent = Agent(cfg, [config], wiki=True)
     everything = agent.ask("internal_api")
     assert everything.startswith("# Internal API")
     assert "## Price" in everything and "## round_up" in everything
@@ -314,8 +315,12 @@ def test_internal_api(cfg, tmp_path):
 
 def test_without_an_index_or_notes(cfg, sample):
     config = RepoConfig(name="sample", path=sample.path, privacy="shareable")
-    agent = Agent(cfg, [config])
-    for tool, args in (("search_code", {"query": "x"}), ("find_symbol", {"name": "x"})):
+    agent = Agent(cfg, [config], wiki=True)
+    for tool, args in (
+        ("search_code", {"query": "x"}),
+        ("find_symbol", {"name": "x"}),
+        ("find_tests", {"files": ["x.py"]}),
+    ):
         assert "repoctx index" in agent.ask(tool, error=True, **args)
     for tool in ("repo_overview", "conventions", "internal_api"):
         out = agent.ask(tool, error=True)
@@ -323,6 +328,93 @@ def test_without_an_index_or_notes(cfg, sample):
     assert "no notes" in agent.ask("package_summary", package_path="web", error=True)
     instructions = agent.run(lambda c: asyncio.sleep(0, c.instructions))
     assert "search_code" in instructions and "conventions" not in instructions
+
+
+# ---------------------------------------------------------------- which tests to run
+
+
+def test_find_tests(cfg, repos, agent):
+    out = agent.ask("find_tests", files=["./app\\retry.py"])
+    assert "- app/test_retry.py (uses " in out and "total_wait_ms" in out
+    assert "\npython -m pytest -q app/test_retry.py\n" in out
+    assert "No tests found for docs/x.md" in agent.ask("find_tests", files=["docs/x.md"])
+    assert agent.ask("find_tests", files=[], error=True)
+    own = repos[0].model_copy(update={"test_cmd": "make check FILES={files}"})
+    out = Agent(cfg, [own]).ask("find_tests", files=["app/retry.py"])
+    assert "\nmake check FILES=app/test_retry.py\n" in out
+
+
+def related(tmp_path, cfg, files: dict[str, str], *paths: str) -> list[str]:
+    repo = Repo(tmp_path / f"related-{len(list(tmp_path.iterdir()))}")
+    repo.commit("start", files)
+    config = RepoConfig(name="related", path=repo.path, privacy="shareable")
+    add_index(cfg, config)
+    with store.open_index(store.index_path(config, cfg.data_dir)) as con:
+        return [t.path for t in related_tests.find(con, list(paths))]
+
+
+def test_related_tests_go_by_name_and_by_use(tmp_path, cfg):
+    files = {
+        "lib/db.py": "def connect_all():\n    pass\n\ndef get():\n    pass\n",
+        "lib/web.py": "def serve_page():\n    pass\n\ndef get():\n    pass\n",
+        "test/test_sync.py": "import db\n\ndef test_it():\n    db.connect_all()\n",
+        "test/test_web.py": "import web\n\ndef test_web():\n    web.serve_page()\n    web.get()\n",
+        "test/helper.py": "import db\n\ndef setup_db():\n    db.connect_all()\n",
+    }
+    # test_sync.py uses the rarer name. A helper can't be run as a test.
+    found = related(tmp_path, cfg, files, "lib/db.py")
+    assert found[0] == "test/test_sync.py" and "test/helper.py" not in found
+    assert related(tmp_path, cfg, files, "lib/web.py")[0] == "test/test_web.py"
+    # A test with the same name wins, even if it uses nothing from the file.
+    files = {"test/test_db.py": "def test_db():\n    pass\n"}
+    assert related(tmp_path, cfg, files, "lib/db.py")[0] == "test/test_db.py"
+
+
+def test_related_tests_of_several_files_count_equally(tmp_path, cfg):
+    files = {
+        "a/one.go": "package a\n\nfunc One() {}\n",
+        "a/one_test.go": "package a\n\nfunc TestOne(t *testing.T) { One() }\n",
+        "b/index.ts": "export const two = () => 2\n",
+        "b/index.test.ts": "import { two } from '.'\ntwo()\n",
+        "c/index.test.ts": "it('is about c', () => {})\n",
+    }
+    found = related(tmp_path, cfg, files, "a/one.go", "b/index.ts")
+    assert sorted(found) == ["a/one_test.go", "b/index.test.ts"]
+
+
+@pytest.mark.parametrize(
+    ("tests", "sources", "package", "expected"),
+    [
+        (
+            ["test/test_a.py", "test/my b.py"],
+            [],
+            None,
+            'python -m pytest -q test/test_a.py "test/my b.py"',
+        ),
+        (["task_test.go"], ["errors/task.go"], None, "go test ./errors ."),
+        (
+            ["a.test.ts"],
+            [],
+            '{"devDependencies": {"vitest": "3"}}',
+            "npx vitest run --coverage.enabled=false a.test.ts",
+        ),
+        (["a.test.js"], [], '{"dependencies": {"jest": "30"}}', "npx jest a.test.js"),
+        (["a.test.ts"], [], '{"devDependencies": {"ava": "6"}}', None),
+        (["a.test.ts"], [], "[1]", None),
+        (["a.test.ts"], [], None, None),
+        ([], ["a.py"], None, None),
+    ],
+)
+def test_the_command_for_some_tests(tests, sources, package, expected):
+    assert related_tests.command(tests, sources, lambda path: package) == expected
+
+
+def test_the_command_from_repos_yaml():
+    def run(template):
+        return related_tests.command(["x/a_test.go"], ["y/b.go"], lambda path: None, template)
+
+    assert run("bazel test {folders}") == "bazel test ./y ./x"
+    assert run("go test ./...") == "go test ./y ./x"  # it would run everything
 
 
 # ---------------------------------------------------------------- private repos
@@ -336,6 +428,7 @@ def calls(name: str) -> list[tuple[str, dict]]:
         ("read_chunk", {"chunk_id": f"{name}:1"}),
         ("read_chunk", {"chunk_id": "1", "repo": name}),
         ("find_symbol", {"name": "open_the_vault", "repo": name}),
+        ("find_tests", {"files": ["src/launch_codes.py"], "repo": name}),
         ("repo_overview", {"repo": name}),
         ("package_summary", {"package_path": "src", "repo": name}),
         ("conventions", {"repo": name}),
@@ -344,7 +437,7 @@ def calls(name: str) -> list[tuple[str, dict]]:
 
 
 def test_agents_cannot_reach_a_private_repo(agent, cfg, repos):
-    assert {tool for tool, _ in calls("x")} == TOOLS - {"list_repos"}
+    assert {tool for tool, _ in calls("x")} == (TOOLS | WIKI_TOOLS) - {"list_repos"}
     for (tool, args), (_, other) in zip(calls("hidden"), calls("missing"), strict=True):
         out = agent.ask(tool, error=True, **args)
         assert "not available in profile 'agents'. Available: sample" in out
@@ -366,7 +459,7 @@ def test_agents_cannot_reach_a_private_repo(agent, cfg, repos):
     assert out.startswith("No definition") and "launch_codes" not in out
 
     # The same calls do work in the local profile, so the private repo was there to be found.
-    local = Agent(cfg, repos, privacy.Profile("local", expose_private=True))
+    local = Agent(cfg, repos, privacy.Profile("local", expose_private=True), wiki=True)
     assert "sesame" in local.ask("search_code", query="vault", repo="hidden")
     assert "sesame" in local.ask("read_chunk", chunk_id="hidden:1")
     assert "[hidden] src/launch_codes.py:1" in local.ask("find_symbol", name="open_the_vault")
@@ -399,12 +492,12 @@ def test_current_repo(cfg, repos, sample, tmp_path):
 
     for folder in (sample.path, sample.path / "app", worktree, worktree / "deep"):
         assert mcp_server.current_repo(both, folder) == "sample"
-        agent = Agent(cfg, both, folder=folder)
+        agent = Agent(cfg, both, folder=folder, wiki=True)
         assert "current repo is sample" in agent.run(lambda c: asyncio.sleep(0, c.instructions))
         assert "other" not in agent.ask("find_symbol", name="wait")
     assert mcp_server.current_repo(both, tmp_path) is None
 
-    agent = Agent(cfg, both, folder=tmp_path)  # in neither of them: search both
+    agent = Agent(cfg, both, folder=tmp_path, wiki=True)  # in neither of them: search both
     out = agent.ask("find_symbol", name="wait")
     assert "[sample] app/retry.py:33" in out and "[other] b.py:1" in out
     found = agent.ask("search_code", query="wait", k=20)
@@ -423,7 +516,7 @@ def test_serving_a_commit_hides_what_came_later(cfg, sample):
     config = RepoConfig(name="sample", path=sample.path, privacy="shareable")
     add_index(cfg, config, old)
     add_wiki(cfg, config, old)
-    agent = Agent(cfg, [config], commit=old)
+    agent = Agent(cfg, [config], commit=old, wiki=True)
     assert "class RetryPolicy" in agent.ask("read_chunk", path="app/retry.py")
     assert "no readable file" in agent.ask("read_chunk", path="app/new.py", error=True)
     assert "the_fix" not in agent.ask("search_code", query="the fix", k=20)
@@ -481,7 +574,9 @@ def test_serve_one_repo_at_a_commit(cfg, repos, served, sample, tmp_path):
     assert cli.invoke(app, ["serve", "--repo", "sample", "--at", "nope"]).exit_code == 1
     assert not served
     assert cli.invoke(app, ["serve", "--repo", "sample", "--at", head[:10]]).exit_code == 0
-    assert served.pop()[1]["commit"] == head
+    kw = served.pop()[1]
+    assert kw["commit"] == head and kw["wiki"] is False
+    assert cli.invoke(app, ["serve", "--wiki"]).exit_code == 0 and served.pop()[1]["wiki"] is True
 
 
 def test_serve_takes_config_yaml_from_the_folder_of_repos_yaml(
@@ -518,7 +613,7 @@ def test_serve_over_stdio(repos, tmp_path):
     async def main():
         async with Client(server) as client:
             found = await client.call_tool("find_symbol", {"name": "RetryPolicy"})
-            denied = await client.call_tool("conventions", {"repo": "hidden"})
+            denied = await client.call_tool("find_tests", {"files": ["a.py"], "repo": "hidden"})
             return client.instructions, found.content[0].text, denied.is_error
 
     instructions, found, denied = asyncio.run(main())

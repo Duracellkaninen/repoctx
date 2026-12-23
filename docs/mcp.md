@@ -7,13 +7,14 @@
 | `search_code` | The pieces of code that match a question or a name, best first |
 | `find_symbol` | Where a function, class or type is defined |
 | `read_chunk` | The exact source of a search result or of a range of lines |
+| `find_tests` | The tests that cover the files it changes, and the command that runs only those |
 | `repo_overview` | What the repo does, how it's organised and where to look |
 | `package_summary` | Notes on one folder or file |
 | `conventions` | How code is written in this repo |
 | `internal_api` | The helpers that the repo uses most, with examples |
 | `list_repos` | Which repos there are |
 
-`repo_overview`, `package_summary`, `conventions` and `internal_api` read the wiki. The other tools only need an index.
+`repo_overview`, `package_summary`, `conventions` and `internal_api` read the wiki, and are only there if you start the server with `--wiki`. They're off by default, because agents rarely used them in the eval, while their descriptions are part of every request. The other tools only need an index.
 
 ## 1. Prepare a repo
 
@@ -22,7 +23,7 @@ Add the repo to `repos.yaml` and mark it `privacy: shareable` if your agent may 
 ```
 repoctx index my-repo
 repoctx embed my-repo          # optional: also search by meaning
-repoctx wiki build my-repo     # optional: written by Claude, shows the cost first
+repoctx wiki build my-repo     # optional, for --wiki: written by Claude, shows the cost first
 ```
 
 Run `repoctx index my-repo` again after bigger changes; it only reads files that changed.
@@ -60,6 +61,7 @@ Put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one proje
 ## Good to know
 
 - **Which repo:** if you work inside an indexed repo (or a git worktree of it), the tools use that one. Elsewhere, search covers all repos.
+- **Tests:** `find_tests` knows pytest, `go test`, Vitest and Jest. For anything else, or for other options, set `test_cmd` in `repos.yaml` with `{files}` or `{folders}` in it, such as `bazel test {folders}`.
 - **Settings:** the server uses the `config.yaml` next to the `repos.yaml` you pass.
 - **The first search is slow** in a repo with embeddings: usually 10 to 20 seconds, sometimes a minute, while the model loads. It then takes about 2.5 GB of memory until the session ends. To avoid both, set `search: {mode: bm25}` in `config.yaml`; search then only matches words.
 - **Age:** the index and wiki describe the code at the moment you made them. The tools tell the agent so, and which commit that was.

@@ -599,6 +599,9 @@ def serve(
     at: Annotated[
         str | None, typer.Option("--at", help="Serve the index and wiki of a commit.")
     ] = None,
+    wiki: Annotated[
+        bool, typer.Option("--wiki", help="Also offer the tools that read the wiki.")
+    ] = False,
     repos_file: ReposOpt = None,
 ) -> None:
     """Start the MCP server on stdin and stdout. Coding agents start it themselves: docs/mcp.md."""
@@ -619,7 +622,7 @@ def serve(
             registry = privacy.RepoRegistry([only], registry.profile)
             commit = walker.resolve_commit(only.path, at) if at else None
         folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
-        server = mcp_server.create_server(cfg, registry, commit=commit, folder=folder)
+        server = mcp_server.create_server(cfg, registry, commit=commit, folder=folder, wiki=wiki)
     except (privacy.PrivacyError, ValueError, FileNotFoundError, walker.WalkError) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None

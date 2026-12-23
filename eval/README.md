@@ -25,6 +25,19 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
    - Conditions C and D need each repo's index, embeddings and wiki at its cutoff: `repoctx index <repo> --at <cutoff>`, then the same with `embed` and `wiki build`. The server then reads everything from that commit, never from the working tree, which has the later fixes. For a bug fix, the agent's checkout is a bit newer than that, like in daily use.
    - B and D need Serena ([how to install it](../docs/mcp.md#serena-for-comparison)). They use its separate tools (`--agent-interface tools`), not its default, a tool that runs any Python code: with that, an agent could get around the blocked commands and reach the later fixes. Its tools are loaded up front (`alwaysLoad`), as repoctx's are; otherwise Claude Code only lists their names and an agent has to search for them first. Serena's notes are off (`no-memories`), because it shares some between projects, so one run could leave hints for the next. `serena download-ls-dependencies python typescript go` beforehand keeps downloads out of the measured time.
    - A condition can add a sentence to every prompt (`eval/mcp/<cond>.prompt.txt`). C and D tell the agent to use the MCP tools first. A and B got only the task: B was run before this was added and wasn't repeated. In B the agent rarely chose Serena by itself, so comparing C with B doesn't show which of the two tools is better.
+   - C and D were measured at commit `efa4462`. Since then, search shows the code of only the first 3 results instead of 8, the wiki tools need `--wiki` (which both pass), and there is a `find_tests` tool. To repeat C or D exactly, use that commit.
+   - R and T are for trying things out on reserve tasks, not part of the comparison: `repoctx eval run --cond T --tasks-dir eval/tasks/_drafts --runs-dir eval/runs/_spare --task <id>`. R is A plus a rule: run only the right tests, once, at the end. T is the current repoctx with the same rule.
+   - Measured with Sonnet 5 (medium) on the reserve tasks, not on the 47 eval tasks. 95% ranges in brackets.
+
+     | | A | R | T |
+     |---|---|---|---|
+     | Bugs solved, 10 bugs x 2 runs | 17 | 18 | 19 |
+     | Tokens on bugs | 35.5M | 27.2M, -23% (-46 to 0) | 20.1M, -43% (-61 to -19) |
+     | Points on questions, 14 questions x 3 runs | 39.5 | not run | 35 |
+     | Answers with 0 points | 0 | not run | 5 |
+     | Tokens on questions | 13.5M | not run | 9.3M, -31% (-44 to -13) |
+
+     T saves tokens on bugs without solving fewer. On questions it answers worse: it missed the bar set before rounds 2 and 3 (at most 0.05 points per question below A; it was 0.11 below). All 5 zeros are on the same 2 questions, where it read a few chunks and missed code elsewhere that changes the answer. Three of A's answers got full marks from both judge passes but no grade, because of filler text in the judge's error field; they count as 1 here.
    - If an MCP server doesn't start, the run stops and isn't saved, because it would measure another condition.
 5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
    - `repoctx eval grade` lets you grade whatever it left open.

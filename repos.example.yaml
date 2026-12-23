@@ -7,7 +7,7 @@ repos:
     path: ~/code/my-go-service
     privacy: shareable
     languages: [go]                 # python | ts | js | go
-    test_cmd: "go test ./..."
+    test_cmd: "go test {folders}"   # optional: how to run some tests ({files} or {folders})
     setup_cmd: "go mod download"    # optional: run in each eval checkout before the agent starts
     # setup_cmd can also pick a command by the checkout's files (first match wins), for
     # history that switched tools:
@@ -20,4 +20,4 @@ repos:
     path: ~/code/secret
     privacy: private
     languages: [python, ts]
-    test_cmd: "uv run pytest -q"
+    test_cmd: "uv run pytest -q {files}"

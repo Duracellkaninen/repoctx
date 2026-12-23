@@ -314,7 +314,12 @@ def run_claude(
 
 
 def parse_transcript(path: Path) -> tuple[int, dict[str, Any] | None, int]:
-    """Returns (event count, the final `result` event, number of tool calls)."""
+    """Returns (event count, the final `result` event, number of tool calls).
+
+    If a command was still running in the background when the agent stopped, Claude Code continues
+    when it ends and reports a second result. Its tokens, cost and API time include the first one,
+    but its turns and total time don't, so those are added up here.
+    """
     events, result, tool_calls = 0, None, 0
     if not path.exists():
         return 0, None, 0
@@ -328,6 +333,9 @@ def parse_transcript(path: Path) -> tuple[int, dict[str, Any] | None, int]:
             continue
         events += 1
         if obj.get("type") == "result":
+            for key in ("num_turns", "duration_ms"):
+                if result is not None and result.get(key) is not None:
+                    obj[key] = (obj.get(key) or 0) + result[key]
             result = obj
         elif obj.get("type") == "assistant":
             content = (obj.get("message") or {}).get("content") or []

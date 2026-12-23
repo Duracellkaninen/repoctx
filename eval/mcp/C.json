@@ -13,7 +13,8 @@
         "--repo",
         "{repo}",
         "--at",
-        "{cutoff}"
+        "{cutoff}",
+        "--wiki"
       ],
       "env": { "REPOCTX_CONFIG": "{config_file}" }
     }
