@@ -588,6 +588,29 @@ def test_condition_c_serves_the_repo_at_its_cutoff(proj, cond_c):
     assert "a + b" in patch and ".serena" not in patch
 
 
+def test_a_condition_can_add_a_sentence_to_the_prompt(proj, cond_c):
+    add_eval_data(proj.c0)
+    note = Path("eval/mcp/C.prompt.txt")
+    note.write_text("Use the tools first.\n", encoding="utf-8")
+    args = ["eval", "run", "--cond", "C", "--task", "calc-bf-01"]
+    result = cli.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "Added to every prompt: Use the tools first." in result.output
+    argv = json.loads(cond_c.read_text(encoding="utf-8"))["argv"]
+    prompt = argv[argv.index("-p") + 1]
+    task = prompt.removesuffix("\n\nUse the tools first.")
+    assert task and task != prompt
+    [rec] = runner.load_records()
+    assert rec["prompt_note"] == "Use the tools first."
+    assert "<prompt>" in rec["settings"]["argv"]
+    assert "Use the tools first." not in " ".join(rec["settings"]["argv"])
+    # Runs with and without the sentence don't get mixed.
+    assert cli.invoke(app, args).exit_code == 0
+    note.unlink()
+    mixed = cli.invoke(app, args)
+    assert mixed.exit_code == 1 and "another prompt note" in mixed.output
+
+
 def test_condition_c_needs_an_index_and_a_wiki(proj, cond_c):
     result = cli.invoke(app, ["eval", "run", "--cond", "C"])
     assert result.exit_code == 1 and not cond_c.exists()
@@ -741,6 +764,15 @@ def test_cli_grade_and_report(proj):
     )
     cli.invoke(app, ["eval", "report"])
     assert "My note." in Path("eval/REPORT.md").read_text(encoding="utf-8")
+
+
+def test_report_says_who_was_told_to_use_the_tools():
+    told = {**_qa_record("C", "x"), "prompt_note": "Use the tools first."}
+    plain = [_qa_record("A", "x"), _qa_record("B", "x")]
+    assert report.prompt_notes(plain, ["A", "B"]) == []
+    lines = report.prompt_notes([*plain, told], ["A", "B", "C"])
+    assert lines[0] == "- Added to the prompt in C: “Use the tools first.”"
+    assert lines[1].startswith("- A and B got only the task.")
 
 
 def test_report_without_runs(tmp_path):

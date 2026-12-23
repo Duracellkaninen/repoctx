@@ -60,6 +60,21 @@ def _median(values: list[float] | list[int], fmt: str = "{:,.0f}") -> str:
     return fmt.format(statistics.median(values)) if values else "–"
 
 
+def prompt_notes(records: list[dict[str, Any]], conds: list[str]) -> list[str]:
+    """Which conditions were told more than the task, since that changes what they measure."""
+    notes = {c: {r.get("prompt_note") or "" for r in records if r["condition"] == c} for c in conds}
+    told = {c: sorted(n for n in ns if n) for c, ns in notes.items() if any(ns)}
+    if not told:
+        return []
+    lines = [f"- Added to the prompt in {c}: “{n}”" for c, ns in told.items() for n in ns]
+    if plain := [c for c in conds if c not in told]:
+        lines.append(
+            f"- {' and '.join(plain)} got only the task. A difference from {' or '.join(plain)} "
+            "is therefore the effect of the tools and the added sentence together."
+        )
+    return [*lines, ""]
+
+
 def loading_seconds(record: dict[str, Any]) -> float:
     """How long a run waited for programs and models to load, measured the same way for every
     condition: the start of Claude Code and its MCP servers (its own clock starts after that),
@@ -233,6 +248,7 @@ def render(
             f"MCP call over {LOADED_CALL_S:g} seconds (once loaded, their calls are faster). "
             "Every run starts them again; in daily use that happens once per session.",
             "",
+            *prompt_notes(records, conds),
         ]
         repos = sorted({repo for _, repo, _ in by_repo})
         lines += [

@@ -1,0 +1,1 @@
+Use the repoctx and Serena tools first when you need to find or understand code in this repository. Use grep, or read files directly, when you already know where to look or when those tools don't give you what you need.

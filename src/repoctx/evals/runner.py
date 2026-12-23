@@ -63,6 +63,12 @@ def mcp_servers(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))["mcpServers"]
 
 
+def prompt_note(cond: str, mcp_dir: Path = MCP_DIR) -> str:
+    """What a condition adds to every task's prompt (`<cond>.prompt.txt`), or nothing."""
+    path = mcp_dir / f"{cond}.prompt.txt"
+    return path.read_text(encoding="utf-8").strip() if path.exists() else ""
+
+
 def fill_mcp_config(template: Path, out: Path, values: dict[str, str]) -> Path:
     """Replaces `{name}` in the strings of a config; returns `template` if there is none."""
 
@@ -416,15 +422,18 @@ def is_done(path: Path) -> bool:
     return record.get("status") not in ("error", "setup_failed", INTERRUPTED)
 
 
-def other_settings(path: Path, ec: EvalConfig) -> str | None:
-    """The model and effort of a saved run, if they differ from the current ones."""
+def other_settings(path: Path, ec: EvalConfig, note: str = "") -> str | None:
+    """How a saved run's model, effort or prompt note differs from the current ones, if it does."""
     try:
-        s = json.loads(path.read_text(encoding="utf-8")).get("settings") or {}
+        record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if (s.get("model"), s.get("effort")) == (ec.model, ec.effort):
-        return None
-    return f"{s.get('model')} at {s.get('effort')} effort"
+    s = record.get("settings") or {}
+    if (s.get("model"), s.get("effort")) != (ec.model, ec.effort):
+        return f"{s.get('model')} at {s.get('effort')} effort, not {ec.model} at {ec.effort} effort"
+    if (record.get("prompt_note") or "") != note:
+        return "another prompt note"
+    return None
 
 
 def token_summary(result: dict[str, Any] | None) -> dict[str, int]:
@@ -562,7 +571,9 @@ def run_task(
         run_dir.with_name(f"{stem}.mcp.json"),
         {"repo": rt.repo.name, "cutoff": rt.cutoff, **(mcp_values or {})},
     )
-    argv = claude_argv(ec, task.prompt, mcp_config)
+    note = prompt_note(cond, mcp_dir)
+    prompt = f"{task.prompt.rstrip()}\n\n{note}" if note else task.prompt
+    argv = claude_argv(ec, prompt, mcp_config)
     record: dict[str, Any] = {
         "task": task.id,
         "type": task.type,
@@ -572,7 +583,8 @@ def run_task(
         "cutoff": rt.cutoff,
         "checkout": rt.checkout,
         "fix": rt.fix,
-        "prompt_sha256": hashlib.sha256(task.prompt.encode()).hexdigest(),
+        "prompt_sha256": hashlib.sha256(task.prompt.encode()).hexdigest(),  # without the note
+        "prompt_note": note,
         "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "claude_version": version or claude_version(ec),
         "settings": {
@@ -580,7 +592,7 @@ def run_task(
             "effort": ec.effort,
             "max_turns": ec.max_turns,
             "timeout_s": ec.timeout_s,
-            "argv": ["<prompt>" if a == task.prompt else a for a in argv],
+            "argv": ["<prompt>" if a == prompt else a for a in argv],
         },
         "status": "error",
         "transcript_file": transcript.name,

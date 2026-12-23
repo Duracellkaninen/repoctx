@@ -1,20 +1,27 @@
 # Eval report
 
-Generated 2026-12-23 13:00 UTC by `repoctx eval report`. Numbers are exactly as measured.
+Generated 2026-12-23 20:16 UTC by `repoctx eval report`. Numbers are exactly as measured.
 
-- Runs: 47 · conditions: A · repeats: 1
+- Runs: 188 · conditions: A, B, C, D · repeats: 1
 - Claude Code: 2.1.353 (Claude Code) · models: claude-sonnet-5 · effort: medium
-- QA answers graded by: claude-opus-5-6 (medium) 25. No person has checked the judge's grades.
+- QA answers graded by: claude-opus-5-6 (medium) 94. No person has checked the judge's grades.
 
 ## Results by condition
 
 | Cond | Runs | Bug-fix pass@1 | QA accuracy | QA file-hit | Convention pass | Median tokens | Median wall (s) | Loading (s) | Median wall without loading (s) | Median turns | Claude cost (reported) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | A | 47 | 87% (13/15) | 88% (22/25 graded) | 96% (24/25) | 100% (7/7) | 574,086 | 51 | 0.7 (max 1) | 50 | 12 | $19.97 |
+| B | 47 | 87% (13/15) | 85% (19.5/23 graded), 2 ungraded | 92% (23/25) | 71% (5/7) | 623,955 | 52 | 4.6 (max 11) | 47 | 15 | $20.06 |
+| C | 47 | 87% (13/15) | 87% (20/23 graded), 2 ungraded | 100% (25/25) | 100% (7/7) | 481,688 | 45 | 8.1 (max 22) | 37 | 14 | $20.23 |
+| D | 47 | 93% (14/15) | 93% (21.5/23 graded), 2 ungraded | 100% (25/25) | 86% (6/7) | 507,764 | 66 | 10.6 (max 33) | 54 | 12 | $19.92 |
 
-Run status: A: agent_error 7, ok 40
+Run status: A: agent_error 7, ok 40; B: agent_error 8, ok 39; C: agent_error 5, ok 42; D: agent_error 4, ok 43
 
 Loading is the median (and longest) time a run waited for programs and models to load: until Claude Code and its MCP servers were up, plus the part of each MCP call over 3 seconds (once loaded, their calls are faster). Every run starts them again; in daily use that happens once per session.
+
+- Added to the prompt in C: “Use the repoctx tools first when you need to find or understand code in this repository. Use grep, or read files directly, when you already know where to look or when those tools don't give you what you need.”
+- Added to the prompt in D: “Use the repoctx and Serena tools first when you need to find or understand code in this repository. Use grep, or read files directly, when you already know where to look or when those tools don't give you what you need.”
+- A and B got only the task. A difference from A or B is therefore the effect of the tools and the added sentence together.
 
 ## By repo
 
@@ -25,6 +32,15 @@ Bug-fix and convention: pass rate. QA: mean blind grade (graded answers only).
 | A | beets | 100% (5/5) | 88% (7/8) | 100% (4/4) |
 | A | hono | 80% (4/5) | 94% (7.5/8) | 100% (2/2) |
 | A | task | 80% (4/5) | 83% (7.5/9) | 100% (1/1) |
+| B | beets | 80% (4/5) | 93% (6.5/7) | 100% (4/4) |
+| B | hono | 80% (4/5) | 79% (5.5/7) | 0% (0/2) |
+| B | task | 100% (5/5) | 83% (7.5/9) | 100% (1/1) |
+| C | beets | 100% (5/5) | 81% (6.5/8) | 100% (4/4) |
+| C | hono | 80% (4/5) | 86% (6/7) | 100% (2/2) |
+| C | task | 80% (4/5) | 94% (7.5/8) | 100% (1/1) |
+| D | beets | 100% (5/5) | 81% (6.5/8) | 75% (3/4) |
+| D | hono | 80% (4/5) | 100% (8/8) | 100% (2/2) |
+| D | task | 100% (5/5) | 100% (7/7) | 100% (1/1) |
 
 ## Retrieval (repoctx search only)
 
@@ -67,6 +83,27 @@ The question is the search query; no agent or model is involved. Recall@k is the
 ## Notes
 
 <!-- NOTES:START (kept when the report is regenerated) -->
+### Comparison of A, B, C and D
+
+One run per task and condition, so small differences are noise. Ranges are 95% bootstrap ranges over the tasks, against A.
+
+| | A | B | C | D |
+|---|---|---|---|---|
+| Tokens, 15 bug fixes | 32.6M | 39.6M | 36.6M | 36.0M |
+| Tokens, 7 convention tasks | 14.2M | 10.1M | 14.4M | 13.9M |
+| Tokens, 25 questions | 8.3M | 8.7M | 6.6M | 7.5M |
+| Tokens, all tasks | 55.1M | 58.4M | 57.6M | 57.4M |
+| Average turns, all tasks | 20.6 | 20.1 | 20.7 | 18.7 |
+| Points on the questions, open grades counted | 22 | 21 to 21.5 | 21.5 to 22 | 23.5 |
+
+- **Bug fixes and convention tasks: no gain.** A, C and D each solved 20 of 22 and B solved 18. C used 12% more tokens than A on bug fixes (-9% to +49%) and D 10% more (-4% to +30%).
+- **Questions: C used 21% fewer tokens (-32% to -8%)** and cost 11% less (-20% to -3%), with about the same grades. D used 10% fewer (-32% to +21%). One question, `hono-qa-13`, took 1.03M tokens in D and 0.28M in A. C and D together: 15% fewer (-31% to +5%), so a saving is likely but its size is uncertain.
+- **All tasks together: no saving.** Questions are only 15% of A's tokens.
+- **Why search helps so little on bug fixes:** in A, a file that the fix changes showed up in the first step in 9 of 15 bug fixes, and in C in 14. After that, agents in both made about 12 lookups before changing it, and more than half of what they did came after that change.
+- **Serena was rarely used:** 24 calls in 6 of 47 runs in B, 6 calls in 2 runs in D, never on a question. Most were edits.
+- **The wiki was rarely used:** 14 of 154 repoctx calls in C, 14 of 126 in D.
+- 4 answers in B and C and 2 in D have no final grade. In 4 of these 6 both gradings gave full points, but one also filled in the field for important errors while saying it wasn't one. In the other 2 (`hono-qa-02` in B and C) they gave 0.5 and 1.
+
 ### Baseline (condition A)
 
 **Where it lost points**

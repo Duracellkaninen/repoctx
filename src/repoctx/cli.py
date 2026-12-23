@@ -907,13 +907,14 @@ def eval_run(
     except (FileNotFoundError, ValueError) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
+    note = runner.prompt_note(cond, mcp_dir)
     planned = [(rt, n) for n in range(1, repeat + 1) for rt in selected]
     if not force:
         for rt, n in planned:
             path = runner.record_path(runs_dir, cond, rt.id, n)
-            if other := runner.other_settings(path, ec):
+            if other := runner.other_settings(path, ec, note):
                 typer.echo(
-                    f"{path} was made with {other}, not {ec.model} at {ec.effort} effort. "
+                    f"{path} was made with {other}. "
                     "Move the old runs away, or redo them with --force.",
                     err=True,
                 )
@@ -928,6 +929,8 @@ def eval_run(
         f"{len(todo)} to run (model {ec.model or 'default'}, max {ec.max_turns} turns, "
         f"timeout {ec.timeout_s}s, checkouts in {runner.work_dir(ec)})"
     )
+    if note:
+        typer.echo(f"Added to every prompt: {note}")
     values = {
         "python": sys.executable,
         "repos_file": str(resolve_repos_path(repos_file).resolve()),
