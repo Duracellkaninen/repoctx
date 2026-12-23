@@ -194,8 +194,42 @@ def test_missing_packages_give_a_clear_message(repos, monkeypatch, model):
         raise encoder.EmbeddingsNotInstalled("run `uv sync --extra embed`")
 
     monkeypatch.setattr(encoder, "load_model", not_installed)
+    monkeypatch.setattr(encoder, "installed", lambda: False)
     assert "uv sync --extra embed" in run("search", "x y", "--mode", "dense", code=1)
-    assert "net/client.py" in run("search", "retry")  # BM25 doesn't need them
+    out = run("search", "retry")  # BM25 doesn't need them, but better results are possible
+    assert "net/client.py" in out and "using BM25 only" in out
+
+
+def test_auto_uses_hybrid_only_where_there_are_embeddings(repos, model):
+    cfg, r = load_config(None), load_repos().get("open")
+    assert cfg.search.mode == "auto"
+
+    def mode(commit=None):
+        with hybrid.open_search(cfg, r, embed.QueryEncoder(cfg.embed), commit) as s:
+            return s.mode
+
+    out = run("search", "Read banana", "-r", "open")
+    assert "web/parse.go" in out and "net/client.py" not in out
+    assert mode() == "bm25" and model.seen == []  # the model isn't even loaded
+    assert not embed.vectors_path(r, cfg.data_dir).exists()
+
+    run("embed", "open")
+    assert mode() == "hybrid"
+    assert "net/client.py" in run("search", "Read banana", "-r", "open")
+    assert "net/client.py" not in run("search", "Read banana", "-r", "open", "--mode", "bm25")
+
+
+def test_repos_with_different_modes_take_turns(repos, model, tmp_path):
+    other = Repo(tmp_path / "other")
+    other.commit("start", {f"lib/retry{n}.py": f"def retry{n}():\n    pass\n" for n in range(4)})
+    data = yaml.safe_load(Path("repos.yaml").read_text(encoding="utf-8"))
+    entry = {"name": "other", "path": other.path.as_posix(), "privacy": "shareable"}
+    data["repos"].append(entry)
+    Path("repos.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    run("index", "other")
+    run("embed", "open")
+    lines = [ln for ln in run("search", "retry", "-k", "4").splitlines() if ". " in ln[:4]]
+    assert [ln.split()[1].split(":")[0] for ln in lines] == ["open", "other", "open", "other"]
 
 
 # ---------------------------------------------------------------- Modal: budget and privacy

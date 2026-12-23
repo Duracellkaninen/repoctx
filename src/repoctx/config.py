@@ -90,7 +90,8 @@ class SearchWeights(_Strict):
 
 
 class SearchConfig(_Strict):
-    mode: Literal["bm25", "dense", "hybrid"] = "bm25"
+    # auto = hybrid in repos that have embeddings, BM25 in the others
+    mode: Literal["auto", "bm25", "dense", "hybrid"] = "auto"
     rrf_k: int = 60
     k_default: Annotated[int, Field(gt=0)] = 10
     # BM25 column weights: the code itself, the words inside its identifiers, the names it

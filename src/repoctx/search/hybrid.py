@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
 from repoctx.config import Config, RepoConfig, SearchConfig
-from repoctx.index import embed, store
+from repoctx.index import embed, encoder, store
 from repoctx.search import bm25, dense
 from repoctx.search.hits import Hit, top
 
@@ -39,6 +39,8 @@ def search(
     model: str = "",
 ) -> list[Hit]:
     """Search one index. `dense` and `hybrid` need the vectors attached (`embed.with_vectors`)."""
+    if cfg.mode == "auto":
+        raise ValueError("search mode 'auto' is resolved per repo by open_search")
     rankings = []
     if cfg.mode != "dense":
         rankings.append(bm25.rank(con, query, cfg))
@@ -54,7 +56,9 @@ def search(
 @dataclass(frozen=True)
 class OpenSearch:
     run: Callable[[str, int], list[Hit]]  # (query, k) -> hits
-    without_vector: int  # chunks that only BM25 can find, because they aren't embedded yet
+    mode: str  # bm25, dense or hybrid: what `auto` came down to for this repo
+    without_vector: int = 0  # chunks that only BM25 can find, because they aren't embedded yet
+    note: str | None = None  # something the user can do to get better results
 
 
 @contextmanager
@@ -63,14 +67,30 @@ def open_search(
 ) -> Iterator[OpenSearch]:
     """Open a repo's index for searching in the configured mode."""
     with store.open_index(store.index_path(repo, cfg.data_dir, commit)) as con:
-        if cfg.search.mode == "bm25":
-            yield OpenSearch(lambda q, k: search(con, q, k, cfg.search), 0)
+        mode = cfg.search.mode
+        auto = mode == "auto"
+        lexical = cfg.search.model_copy(update={"mode": "bm25"})
+        vectors = embed.vectors_path(repo, cfg.data_dir)
+        if mode == "bm25" or (auto and not vectors.exists()):
+            yield OpenSearch(lambda q, k: search(con, q, k, lexical), "bm25")
             return
-        with embed.with_vectors(con, embed.vectors_path(repo, cfg.data_dir)):
+        with embed.with_vectors(con, vectors):
             model = embed.model_key(cfg.embed)
             without, total = embed.count_missing(con, model)
-            if total and without == total:
-                raise store.IndexUnavailable("no embeddings yet; run `repoctx embed` first")
+            if without == total:
+                if total and not auto:
+                    raise store.IndexUnavailable("no embeddings yet; run `repoctx embed` first")
+                yield OpenSearch(lambda q, k: search(con, q, k, lexical), "bm25")
+                return
+            if auto and not encoder.installed():
+                note = "using BM25 only; the embeddings need `uv sync --extra embed`"
+                yield OpenSearch(lambda q, k: search(con, q, k, lexical), "bm25", note=note)
+                return
+            chosen = cfg.search.model_copy(update={"mode": "hybrid" if auto else mode})
+            note = f"{without} chunks have no embedding yet; run `repoctx embed`"
             yield OpenSearch(
-                lambda q, k: search(con, q, k, cfg.search, encode_query, model), without
+                lambda q, k: search(con, q, k, chosen, encode_query, model),
+                chosen.mode,
+                without,
+                note if without else None,
             )

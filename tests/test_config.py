@@ -28,7 +28,7 @@ def test_example_config_matches_defaults():
 
 def test_missing_config_means_defaults(tmp_path):
     cfg = load_config()
-    assert cfg.search.mode == "bm25"
+    assert cfg.search.mode == "auto"
     assert cfg.data_dir == tmp_path / "data"  # REPOCTX_DATA_DIR from conftest
 
 

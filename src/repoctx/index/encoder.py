@@ -5,6 +5,7 @@ Needs the optional packages: `uv sync --extra embed`.
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Iterator
 from typing import Any
 
@@ -15,19 +16,28 @@ class EmbeddingsNotInstalled(RuntimeError):
     pass
 
 
+def installed() -> bool:
+    return importlib.util.find_spec("sentence_transformers") is not None
+
+
 def load_model(model_id: str, revision: str, device: str) -> Any:
     try:
         import torch
         from sentence_transformers import SentenceTransformer
+        from transformers.utils import logging
     except ImportError as e:
         raise EmbeddingsNotInstalled(
             "embeddings need extra packages; run `uv sync --extra embed`"
         ) from e
 
     dtype = torch.float16 if device == "cuda" else torch.float32
-    model = SentenceTransformer(
-        model_id, revision=revision, device=device, model_kwargs={"dtype": dtype}
-    )
+    options = {"revision": revision, "device": device, "model_kwargs": {"dtype": dtype}}
+    logging.disable_progress_bar()
+    try:  # once downloaded, don't contact Hugging Face on every search
+        model = SentenceTransformer(model_id, local_files_only=True, **options)
+    except OSError:
+        logging.enable_progress_bar()
+        model = SentenceTransformer(model_id, **options)
     model.max_seq_length = MAX_TOKENS
     return model
 

@@ -41,7 +41,8 @@ embed:
     answer it or fix it
 
 search:
-  mode: bm25                        # bm25 | dense | hybrid
+  mode: auto                        # auto | bm25 | dense | hybrid. auto = hybrid in repos with
+                                    # embeddings (`repoctx embed`), bm25 in the others
   rrf_k: 60
   k_default: 10
   weights:                          # BM25 weights: code, words inside identifiers, names, path

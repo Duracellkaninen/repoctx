@@ -168,7 +168,7 @@ def embed_cmd(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
     repos_file: ReposOpt = None,
 ) -> None:
-    """Optional: embed a repo's chunks, for search by meaning (search.mode dense or hybrid).
+    """Optional: embed a repo's chunks, so search also finds code by meaning (hybrid).
 
     Only chunks without an embedding are processed, so an interrupted run can be continued.
     """
@@ -278,15 +278,15 @@ def _embed_on_modal(
 
 ModeOpt = Annotated[
     str | None,
-    typer.Option("--mode", help="bm25, dense or hybrid (default: search.mode in config.yaml)."),
+    typer.Option("--mode", help="auto, bm25, dense or hybrid (default: search.mode in config)."),
 ]
 
 
 def _with_mode(cfg: Config, mode: str | None) -> Config:
     if mode is None:
         return cfg
-    if mode not in ("bm25", "dense", "hybrid"):
-        raise typer.BadParameter("must be bm25, dense or hybrid", param_hint="--mode")
+    if mode not in ("auto", "bm25", "dense", "hybrid"):
+        raise typer.BadParameter("must be auto, bm25, dense or hybrid", param_hint="--mode")
     return cfg.model_copy(update={"search": cfg.search.model_copy(update={"mode": mode})})
 
 
@@ -319,7 +319,7 @@ def search_cmd(
         if at and not repo:
             raise ValueError("--at needs --repo")
         hits = []
-        searched = 0
+        modes = set()
         encode_query = embed.QueryEncoder(cfg.embed)
         for r in repos:
             commit = walker.resolve_commit(r.path, at) if at else None
@@ -327,14 +327,10 @@ def search_cmd(
             if not repo and not path.exists():
                 continue
             with hybrid.open_search(cfg, r, encode_query, commit) as s:
-                hits += [(r.name, h) for h in s.run(query, k)]
-                if s.without_vector:
-                    typer.echo(
-                        f"{r.name}: {s.without_vector} chunks have no embedding yet; "
-                        "run `repoctx embed`",
-                        err=True,
-                    )
-            searched += 1
+                hits += [(r.name, n, h) for n, h in enumerate(s.run(query, k))]
+                modes.add(s.mode)
+                if s.note:
+                    typer.echo(f"{r.name}: {s.note}", err=True)
     except (
         privacy.PrivacyError,
         ValueError,
@@ -344,17 +340,18 @@ def search_cmd(
     ) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
-    if not searched:
+    if not modes:
         typer.echo("No repo is indexed yet; run `repoctx index <repo>` first.", err=True)
         raise typer.Exit(1)
-    hits.sort(key=lambda x: -x[1].score)
+    # Scores of different modes can't be compared, so then the repos take turns.
+    hits.sort(key=lambda x: (x[1], x[0]) if len(modes) > 1 else -x[2].score)
     if not hits:
         typer.echo("No results.")
-    for n, (name, h) in enumerate(hits[:k], 1):
+    for n, (name, _, h) in enumerate(hits[:k], 1):
         prefix = "" if repo else f"{name}:"
         typer.echo(
             f"{n:>2}. {prefix}{h.path}:{h.start_line}-{h.end_line}  "
-            f"{h.symbol or '-'} ({h.kind})  {h.score:.1f}"
+            f"{h.symbol or '-'} ({h.kind})  {h.score:.3g}"
         )
         if full:
             typer.echo("\n".join(f"    {line}" for line in h.text.split("\n")) + "\n")
@@ -901,6 +898,9 @@ def eval_retrieval(
 ) -> None:
     """Measure whether repoctx search finds each question's key files. No model is used."""
     cfg = _with_mode(_cfg(ctx), mode)
+    if cfg.search.mode == "auto":  # results are kept per mode, so measure exactly one
+        cfg = _with_mode(cfg, "bm25")
+        typer.echo("Measuring bm25; add --mode dense or hybrid for the others.")
     resolved = _resolved_tasks(tasks_dir, repos_file)
     wordings = None
     if reworded:

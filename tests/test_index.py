@@ -48,7 +48,7 @@ def build(repo: RepoConfig, tmp_path: Path, *, full=False, commit=None) -> store
 
 def find(repo: RepoConfig, tmp_path: Path, query: str, k=5, commit=None, **cfg) -> list[Hit]:
     with store.open_index(store.index_path(repo, tmp_path / "data", commit)) as con:
-        return hybrid.search(con, query, k, SearchConfig(**cfg))
+        return hybrid.search(con, query, k, SearchConfig(mode="bm25", **cfg))
 
 
 # ---------------------------------------------------------------- terms

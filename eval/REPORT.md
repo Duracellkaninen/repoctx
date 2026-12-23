@@ -96,7 +96,7 @@ The question is the search query; no agent or model is involved. Recall@k is the
 
 ### Search by meaning (dense) and combined (hybrid)
 
-- **First result: no gain, so BM25 stayed the default.** The rule, set before measuring, was that hybrid must beat BM25 by at least 3 points of recall@5. It scored 59%, against 61% for BM25.
+- **First result: no gain, so BM25 stayed the default at first.** The rule, set before measuring, was that hybrid must beat BM25 by at least 3 points of recall@5. It scored 59%, against 61% for BM25.
 - With 25 questions the difference is within noise: hybrid was better on 2 questions, worse on 3 and the same on 20 (95% range of the difference: -10 to +4 points). So this shows no gain from embeddings, not that they hurt.
 - Hybrid did put the first useful result higher (MRR 0.74 against 0.68), but it found fewer of the key files in the first 10 results (71% against 75%).
 - The query instruction and the weight of test files were chosen on the same 14 reserve questions and 103 bug fixes as for BM25. There, hybrid was 3 to 4 points better than BM25, which did not carry over to the eval questions.
@@ -111,4 +111,5 @@ The question is the search query; no agent or model is involved. Recall@k is the
 - **Second look, 14 reserve questions reworded the same way:** recall@5 is the same for all three (71%, 72% and 71%), so the gain there is only in the order. Hybrid puts a key file first in 81% of the cases, against 52% for BM25. The search settings were chosen on the original wording of these questions, so they don't count for the rule.
 - Dense beat hybrid on recall@5, but the rule was about hybrid, and dense did worse than BM25 in the first 10 results on the original questions (66% against 75%).
 - An agent writes its own search queries, which may contain more or fewer exact names than these.
+- **Decision:** search now defaults to hybrid in repos that have embeddings and to BM25 in the others (`search.mode: auto`).
 <!-- NOTES:END -->
