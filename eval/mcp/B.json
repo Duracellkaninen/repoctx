@@ -7,7 +7,11 @@
         "--context",
         "claude-code",
         "--project-from-cwd",
-        "--open-web-dashboard",
+        "--agent-interface",
+        "tools",
+        "--add-mode",
+        "no-memories",
+        "--enable-web-dashboard",
         "false"
       ],
       "env": { "SERENA_USAGE_REPORTING": "false" }

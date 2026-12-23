@@ -80,7 +80,8 @@ serena init
 claude mcp add --scope user serena -- serena start-mcp-server --context claude-code --project-from-cwd
 ```
 
-- It downloads a language server the first time you use a language. TypeScript also needs Node.js, and Go needs `gopls`.
+- It downloads a language server the first time you use a language. TypeScript also needs Node.js, and Go needs `gopls`. If Go lookups find nothing, `gopls` is probably older than the Go version in `go.mod`; update it.
 - It opens a dashboard in your browser at every start. Add `--open-web-dashboard false` to stop that.
 - It sends anonymous usage statistics. Set the environment variable `SERENA_USAGE_REPORTING=false` to stop that.
+- Since version 2, it gives the agent one tool that runs Python code, and that code can do anything your user account can, also what you blocked in Claude Code. Add `--agent-interface tools` for separate tools without a shell instead.
 - It creates a `.serena` folder in each project.
