@@ -613,6 +613,33 @@ def test_eval_run_out_of_turns_is_an_attempt(proj, monkeypatch):
     assert (rec["status"], rec["passed"]) == ("agent_error", False)
 
 
+def test_countdown_and_no_search(proj, monkeypatch):
+    log = proj.tmp / "claude.log"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    mcp = Path("eval/mcp")
+    (mcp / "Z.json").write_text((mcp / "A.json").read_text(encoding="utf-8"), encoding="utf-8")
+    run = ["eval", "run", "--task", "calc-bf-01", "--cond"]
+    assert cli.invoke(app, [*run, "A"]).exit_code == 0
+    assert "settings" not in json.loads(log.read_text(encoding="utf-8"))
+    write_config(proj.tmp, countdown=True, max_turns=40, no_search=["Z"])
+    mixed = cli.invoke(app, [*run, "A"])
+    assert mixed.exit_code == 1 and "other limits" in mixed.output
+
+    for cond in "AZ":
+        result = cli.invoke(app, [*run, cond, "--force"])
+        assert result.exit_code == 0, result.output
+        started = json.loads(log.read_text(encoding="utf-8"))
+        argv, hooks = started["argv"], started["settings"]["hooks"]
+        off = argv[argv.index("--disallowedTools") + 1].split(",")
+        args = hooks["PreToolUse"][0]["hooks"][0]["args"]
+        assert args[args.index("--limit") + 1] == "40" and "--countdown" in args
+        assert "Agent" in off and "PostToolBatch" in hooks
+        assert ("--no-search" in args, "Grep" in off, "Glob" in off) == (cond == "Z",) * 3
+        rec = json.loads(Path(f"eval/runs/{cond}/calc-bf-01.r1.json").read_text(encoding="utf-8"))
+        assert rec["claude"]["hook"] == {"rounds": 0, "refused": 0}
+        assert (rec["settings"]["countdown"], rec["settings"]["no_search"]) == (True, cond == "Z")
+
+
 def test_eval_run_dry_run_and_errors(proj):
     dry = cli.invoke(app, ["eval", "run", "--cond", "A", "--dry-run", "--type", "qa"])
     assert dry.exit_code == 0, dry.output

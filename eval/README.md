@@ -91,6 +91,25 @@ Claude solves most bugs in the three smaller repos under every condition, so the
 - **A first try, stopped.** A (only the bug report), R and T from above ran once on the first 9 bugs, at commit `c5a3726`. All 27 runs solved their bug. Tokens per run: A 4.23M, R 2.82M (-33%, 95% range -45 to 0), T 2.17M (-49%, -68 to +5). Then the rule of R and T was dropped, because an agent should be free to test its work well. That was decided before any run of C. `find_tests` no longer says to stop after one passing run either.
 - **Command:** `repoctx eval run --cond C --repeat 2 --tasks-dir eval/tasks/_gitea --mcp-dir eval/mcp/gitea --runs-dir eval/runs/_gitea`.
 
+### A against C with up to 100 steps, stopped early
+39 of the planned 136 runs were done when it was stopped (A 21, C 18), and all 39 solved their bug, so it couldn't show a difference in quality. On the first 9 bugs, two runs each per condition:
+
+| Per run | A | C | C against A (95% range) |
+|---|---|---|---|
+| Tokens | 4.48M | 4.57M | +2% (-21 to +40) |
+| Tool calls + 1 (`num_turns`) | 55.3 | 56.2 | +2% (-20 to +29) |
+| Minutes | 5.1 | 5.4 | +6% (-18 to +42) |
+| Cost at API prices | $1.36 | $1.38 | +1% (-19 to +36) |
+
+### The 30 hardest bugs with 40 steps
+The rules were set before the first run of this test.
+
+- **40 steps for both conditions.** A step is one message from Claude, however many tools it uses in it, which is what `--max-turns` counts. After each step a hook (`src/repoctx/evals/agent_hook.py`, `eval.countdown: true`) tells the agent how many are left. At 40 it is stopped and its code is tested as it is. Subagents are off, because their steps wouldn't count.
+- **C can't search without repoctx** (`eval.no_search: [C]`): no Grep, Glob, or grep, rg, find, `git grep` and the like in the shell, also not to shorten test output. Reading files is allowed.
+- **Which bugs.** From the 34 above and the 15 bug fixes of the three smaller repos: the 3 that Claude failed at least once in the comparison of A to D (A and C had failed two each), and the 27 others with the most changed source lines in the real fix, all from Gitea. The size of the fix says something about difficulty over all bugs, but not within Gitea.
+- **Prompts** in `mcp/limit40/`: the same sentence as before plus the limit, and for C that searching is off and repoctx is there instead.
+- **Tried out first** on 5 of the Gitea bugs that are not among the 30.
+
 ## How the prompts were written
 The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
 

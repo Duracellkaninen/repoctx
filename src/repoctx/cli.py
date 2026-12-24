@@ -1028,7 +1028,7 @@ def eval_run(
         for rt, n in todo:
             typer.echo(f"  {rt.id} r{n}  [{rt.task.type}, {rt.repo.name} @ {rt.checkout[:10]}]")
         if todo:
-            argv = runner.claude_argv(ec, "<prompt>", mcp_config)
+            argv = runner.claude_argv(ec, "<prompt>", mcp_config, cond)
             typer.echo("Command: " + " ".join(argv))
         return
     version = runner.claude_version(ec)

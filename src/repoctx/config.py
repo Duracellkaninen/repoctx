@@ -180,7 +180,8 @@ _EFFORT_ENV = {"CLAUDE_EFFORT", "CLAUDE_CODE_EFFORT_LEVEL"}
 
 
 class EvalConfig(_Strict):
-    """Headless Claude Code settings shared by every condition, so comparisons are fair."""
+    """Headless Claude Code settings shared by every condition, so comparisons are fair. Only
+    `no_search` differs per condition."""
 
     claude_cmd: list[str] = Field(default_factory=lambda: ["claude"])
     model: str | None = "claude-sonnet-5"  # pinned so later conditions use the same model
@@ -189,6 +190,11 @@ class EvalConfig(_Strict):
     judge_model: str = "claude-opus-5-6"
     judge_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     max_turns: int = Field(default=50, gt=0)
+    # Tell the agent after each round how many of `max_turns` are left. Subagents are off then,
+    # because their rounds wouldn't count.
+    countdown: bool = False
+    # Conditions whose agent can't search with Grep, Glob, or grep, find and the like in the shell.
+    no_search: list[str] = Field(default_factory=list)
     timeout_s: int = Field(default=1800, gt=0)
     permission_mode: str = "acceptEdits"
     setting_sources: str | None = "project,local"  # skip user settings for reproducibility

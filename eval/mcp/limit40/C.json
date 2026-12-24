@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "repoctx": {
+      "command": "{python}",
+      "args": [
+        "-m",
+        "repoctx",
+        "serve",
+        "--profile",
+        "agents",
+        "--repos",
+        "{repos_file}",
+        "--repo",
+        "{repo}",
+        "--at",
+        "{checkout}"
+      ],
+      "env": { "REPOCTX_CONFIG": "{config_file}" }
+    }
+  }
+}

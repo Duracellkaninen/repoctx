@@ -59,6 +59,9 @@ mcp = json.loads(pathlib.Path(argv[argv.index("--mcp-config") + 1]).read_text(en
 servers = mcp["mcpServers"]
 if log := os.environ.get("FAKE_CLAUDE_LOG"):
     record = {"argv": argv, "cwd": os.getcwd(), "servers": servers}
+    if "--settings" in argv:
+        settings = pathlib.Path(argv[argv.index("--settings") + 1])
+        record["settings"] = json.loads(settings.read_text(encoding="utf-8"))
     pathlib.Path(log).write_text(json.dumps(record), encoding="utf-8")
 if mode == "sleep":
     time.sleep(60)

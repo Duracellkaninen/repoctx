@@ -24,6 +24,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from datetime import UTC, datetime
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from repoctx.config import EvalConfig, RepoConfig
-from repoctx.evals import mining
+from repoctx.evals import agent_hook, mining
 from repoctx.evals.tasks import ResolvedTask
 
 MCP_DIR = Path("eval/mcp")
@@ -258,7 +259,26 @@ def run_shell(
     }
 
 
-def claude_argv(ec: EvalConfig, prompt: str, mcp_config: Path) -> list[str]:
+def write_agent_settings(ec: EvalConfig, cond: str, path: Path, state: Path) -> Path | None:
+    """Claude Code settings that run `agent_hook.py` for this run; None if nothing needs it."""
+    if not ec.countdown and cond not in ec.no_search:
+        return None
+    args = ["-I", str(Path(agent_hook.__file__).resolve()), "--limit", str(ec.max_turns)]
+    args += ["--state", str(state)]
+    args += ["--countdown"] if ec.countdown else []
+    args += ["--no-search"] if cond in ec.no_search else []
+    hook = {"type": "command", "command": sys.executable, "args": args, "timeout": 30}
+    hooks: dict[str, Any] = {"PreToolUse": [{"matcher": "*", "hooks": [hook]}]}
+    if ec.countdown:
+        hooks["PostToolBatch"] = [{"hooks": [hook]}]
+    state.unlink(missing_ok=True)
+    path.write_text(json.dumps({"hooks": hooks}, indent=2), encoding="utf-8")
+    return path
+
+
+def claude_argv(
+    ec: EvalConfig, prompt: str, mcp_config: Path, cond: str = "", settings: Path | None = None
+) -> list[str]:
     # Without a permission prompt to answer, every tool that may be used has to be allowed here.
     allowed = [*ec.allowed_tools, *(f"mcp__{name}" for name in mcp_servers(mcp_config))]
     argv = [
@@ -284,8 +304,15 @@ def claude_argv(ec: EvalConfig, prompt: str, mcp_config: Path) -> list[str]:
         argv += ["--setting-sources", ec.setting_sources]
     if allowed:
         argv += ["--allowedTools", ",".join(allowed)]
-    if ec.disallowed_tools:
-        argv += ["--disallowedTools", ",".join(ec.disallowed_tools)]
+    if settings:
+        argv += ["--settings", str(settings.resolve())]
+    disallowed = [*ec.disallowed_tools]
+    if ec.countdown:
+        disallowed += ["Agent", "Task"]
+    if cond in ec.no_search:
+        disallowed += agent_hook.SEARCH_TOOLS
+    if disallowed:
+        argv += ["--disallowedTools", ",".join(disallowed)]
     return argv
 
 
@@ -452,6 +479,9 @@ def other_settings(path: Path, ec: EvalConfig, note: str = "") -> str | None:
     s = record.get("settings") or {}
     if (s.get("model"), s.get("effort")) != (ec.model, ec.effort):
         return f"{s.get('model')} at {s.get('effort')} effort, not {ec.model} at {ec.effort} effort"
+    limits = (ec.max_turns, ec.countdown, record.get("condition") in ec.no_search)
+    if (s.get("max_turns"), s.get("countdown", False), s.get("no_search", False)) != limits:
+        return "other limits (`max_turns`, `countdown` or `no_search`)"
     if (record.get("prompt_note") or "") != note:
         return "another prompt note"
     return None
@@ -620,7 +650,9 @@ def run_task(
     )
     note = prompt_note(cond, mcp_dir)
     prompt = f"{task.prompt.rstrip()}\n\n{note}" if note else task.prompt
-    argv = claude_argv(ec, prompt, mcp_config)
+    state = run_dir.with_name(f"{stem}.rounds.txt")
+    settings = write_agent_settings(ec, cond, run_dir.with_name(f"{stem}.settings.json"), state)
+    argv = claude_argv(ec, prompt, mcp_config, cond, settings)
     record: dict[str, Any] = {
         "task": task.id,
         "type": task.type,
@@ -638,6 +670,8 @@ def run_task(
             "model": ec.model,
             "effort": ec.effort,
             "max_turns": ec.max_turns,
+            "countdown": ec.countdown,
+            "no_search": cond in ec.no_search,
             "timeout_s": ec.timeout_s,
             "argv": ["<prompt>" if a == prompt else a for a in argv],
         },
@@ -683,6 +717,8 @@ def run_task(
             "mcp_servers": (servers := mcp_status(transcript)),
             "mcp_waits": mcp_waits(transcript),
         }
+        if settings:
+            record["claude"]["hook"] = agent_hook.load_state(state)
         reason = interruption(transcript, result, timed_out)
         # A run without the condition's tools would count as that condition, but measure another.
         # "pending" is fine: the tools arrive once a slow server is ready.
