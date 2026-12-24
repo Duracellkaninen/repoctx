@@ -38,11 +38,13 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
      | Tokens on questions | 13.5M | not run | 9.3M, -31% (-44 to -13) |
 
      T saves tokens on bugs without solving fewer. On questions it answers worse: it missed the bar set before rounds 2 and 3 (at most 0.05 points per question below A; it was 0.11 below). All 5 zeros are on the same 2 questions, where it read a few chunks and missed code elsewhere that changes the answer. Three of A's answers got full marks from both judge passes but no grade, because of filler text in the judge's error field; they count as 1 here.
+   - T in this table is commit `0b560aa`. Two changes since then should help with questions. Advice to grep for the exact names of settings was not enough: 35.8 points with 10.5M tokens, where the bar is 37.5. So `search_code` now also lists the lines outside tests that set a name from the query. That second change hasn't been measured yet.
    - If an MCP server doesn't start, the run stops and isn't saved, because it would measure another condition.
 5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
    - `repoctx eval grade` lets you grade whatever it left open.
    - `repoctx eval grade --check 5` lets you grade 5 random answers yourself without seeing its grades. The report shows how often you agreed. Keep `judge_model` and `judge_effort` the same for every condition.
 6. `repoctx eval retrieval`: measure whether `repoctx search` finds the key files of each question. `--mode dense` and `--mode hybrid` measure the optional search by meaning; run `repoctx embed <repo> --at <cutoff>` first. It uses no model, so it's free and takes seconds. `--reworded` asks the questions without exact names instead, from `tasks/_reworded.yaml`; a separate Claude wrote those with `repoctx eval reword`, which sees only the questions. Don't tune the search on these questions; use the reserves in `tasks/_drafts/qa.yaml` or bug fixes from `candidates/` that aren't tasks.
+   - Which embedding model is worth it depends on the codebase. On Gitea (500,000 lines of Go), 91 later fixes were reworded as bug reports without code names. Share of the changed files in the top 5: words only 41.3%, with Qwen3-Embedding-0.6B 48.5%, with Qwen3-Embedding-4B 52.9% (4.4 points more than 0.6B, 90% range 1.7 to 7.4). On the smaller repos, a gain from 4B wasn't confirmed.
 7. `repoctx eval report`: write `REPORT.md`.
 
 ## Toolchains

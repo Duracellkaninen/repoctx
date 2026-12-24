@@ -44,7 +44,10 @@ wiki:
 embed:
   model_id: Qwen/Qwen3-Embedding-0.6B
   revision: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
-  where: local                      # local | modal: where code is embedded (queries always local)
+  where: local                      # local | modal: where code is embedded
+  # For models too big for this computer: queries go to a rented GPU, while `repoctx embed-server`
+  # runs. Leave it out to embed queries on this computer.
+  # query_url: http://127.0.0.1:8765
   batch_size: 16                    # local only
   # Goes in front of each query, in the format on the model's card.
   query_prompt: "Instruct: Given a question or a bug report about a codebase, retrieve the source\

@@ -64,6 +64,7 @@ Put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one proje
 - **Tests:** `find_tests` knows pytest, `go test`, Vitest and Jest. For anything else, or for other options, set `test_cmd` in `repos.yaml` with `{files}` or `{folders}` in it, such as `bazel test {folders}`.
 - **Settings:** the server uses the `config.yaml` next to the `repos.yaml` you pass.
 - **The first search is slow** in a repo with embeddings: usually 10 to 20 seconds, sometimes a minute, while the model loads. It then takes about 2.5 GB of memory until the session ends. To avoid both, set `search: {mode: bm25}` in `config.yaml`; search then only matches words.
+- **A bigger embedding model** may not fit on your computer. You can rent a GPU for the searches instead: set `embed.model_id`, `embed.revision` and `embed.query_url` (see `config.example.yaml`), run `repoctx embed <repo> --where modal`, and keep `repoctx embed-server --minutes 60` running while you work. It shows the cost first (`--dry-run` shows only that) and stops by itself. Your search questions are then sent to Modal.
 - **Age:** the index and wiki describe the code at the moment you made them. The tools tell the agent so, and which commit that was.
 
 ## Private repos

@@ -117,7 +117,11 @@ def save_results(
     results[cfg.search.mode + (REWORDED if reworded else "")] = {
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "search": cfg.search.model_dump(),
-        **({} if cfg.search.mode == "bm25" else {"embed": cfg.embed.model_dump(exclude={"where"})}),
+        **(
+            {}
+            if cfg.search.mode == "bm25"
+            else {"embed": cfg.embed.model_dump(exclude={"where", "query_url"})}
+        ),
         "chunker_version": store.CHUNKER_VERSION,
         "summary": by_repo(scores),
         "tasks": [asdict(s) for s in scores],

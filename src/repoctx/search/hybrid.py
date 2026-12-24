@@ -94,7 +94,7 @@ def open_search(
                     raise store.IndexUnavailable("no embeddings yet; run `repoctx embed` first")
                 yield OpenSearch(using("bm25"), "bm25")
                 return
-            if auto and not encoder.installed():
+            if auto and not cfg.embed.query_url and not encoder.installed():
                 note = "using BM25 only; the embeddings need `uv sync --extra embed`"
                 yield OpenSearch(using("bm25"), "bm25", note=note)
                 return

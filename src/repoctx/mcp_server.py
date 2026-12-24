@@ -26,12 +26,16 @@ from pydantic import Field
 
 from repoctx import privacy
 from repoctx.config import Config, RepoConfig
-from repoctx.index import embed, encoder, store, symbols, walker
-from repoctx.search import hybrid, related_tests
+from repoctx.index import embed, encoder, query_server, store, symbols, walker
+from repoctx.search import hybrid, related_tests, setters
 from repoctx.wiki import render
 
 MAX_CHUNK_LINES = 40  # per search result
 FULL_RESULTS = 3  # the code of the first results is shown, the others only say where they are
+NOT_EVERYTHING = (
+    "[Best matches only. To see everywhere a setting or function is set, changed or used, "
+    "grep for its exact name.]"
+)
 MAX_READ_LINES = 400
 MAX_PAGE_CHARS = 12_000  # longer package pages are shortened; about 3,000 tokens
 MAX_SYMBOLS = 30
@@ -152,7 +156,11 @@ Start here instead of searching and reading files one by one:
 - find_symbol shows where a function, class or type is defined.
 - find_tests gives the tests for the files you change, and the command that runs only those.{notes}
 
-They describe the code at the time it was indexed, so read a file before you edit it."""
+Search shows the best matches, not every place that matters. Before you explain how something
+behaves, grep for the exact names of the settings and functions involved, to see everywhere they
+are set, changed or used, and open the functions your answer depends on.
+
+These tools show the code as it was when it was indexed, so read a file before you edit it."""
 
 
 def clean_path(path: str) -> str:
@@ -235,6 +243,7 @@ def create_server(
                 store.IndexUnavailable,
                 walker.WalkError,
                 encoder.EmbeddingsNotInstalled,
+                query_server.QueryServerError,
             ) as e:
                 raise ToolError(str(e)) from None
 
@@ -269,7 +278,8 @@ def create_server(
 
         Results show a method with its class line, and a class without the bodies of its methods.
         The first three show their code, the others only their place. For the exact source, use
-        read_chunk or read the file.
+        read_chunk or read the file. It also lists where names from your query are set, so use the
+        exact names of settings when you know them.
         """
         repos = [lib.pick(repo)] if repo or lib.default else registry.visible()
         prefix = clean_path(path_prefix) if path_prefix else ""
@@ -291,7 +301,20 @@ def create_server(
                 rest = f"\n[{more} more lines: use read_chunk]" if more else ""
                 line += f"\n{text}{rest}\n"
             out.append(line)
-        return "\n".join(out).rstrip()
+        parts = ["\n".join(out).rstrip()]
+        places = []
+        for r in repos:
+            if not lib.index_path(r).exists():
+                continue
+            with store.open_index(lib.index_path(r)) as con:
+                where = f"[{r.name}] " if len(repos) > 1 else ""
+                places += [
+                    f"- {where}{p.path}:{p.line} | {p.symbol or 'top level'} | {p.code}"
+                    for p in setters.find(con, query, prefix)
+                ]
+        if places:
+            parts.append("Names from your query are set or changed here:\n" + "\n".join(places))
+        return "\n\n".join([*parts, NOT_EVERYTHING])
 
     @tool
     def read_chunk(

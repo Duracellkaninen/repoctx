@@ -28,7 +28,7 @@ from repoctx.costs import BudgetExceeded, CostLedger, estimate_job, run_guarded
 from repoctx.evals import grading, judge, mining, preflight, retrieval, reword, runner
 from repoctx.evals import report as report_mod
 from repoctx.evals.tasks import ResolvedTask, TaskFileError, load_tasks, validate_all
-from repoctx.index import embed, encoder, store, walker
+from repoctx.index import embed, encoder, query_server, store, walker
 from repoctx.search import hybrid
 from repoctx.wiki import build as wiki_build
 from repoctx.wiki import plan as wiki_plan
@@ -248,6 +248,80 @@ def embed_cmd(
         raise typer.Exit(1) from None
     if not dry_run:
         typer.echo(f"{r.name}: saved {saved} embeddings")
+
+
+@app.command("embed-server")
+def embed_server_cmd(
+    ctx: typer.Context,
+    minutes: Annotated[
+        int, typer.Option(min=1, max=360, help="Stop by itself after this long.")
+    ] = 60,
+    stop: Annotated[bool, typer.Option("--stop", help="Stop the one that is running.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Show only the cost.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
+) -> None:
+    """Embed search questions on a rented GPU, for a model too big for this computer.
+
+    Other repoctx commands use it while it runs, if they have the same embed.query_url in their
+    config. Every search question is then sent to Modal, also those about private repos.
+    """
+    from repoctx.index import modal_embed, modal_query
+
+    cfg = _cfg(ctx)
+    url, model = cfg.embed.query_url, embed.model_key(cfg.embed)
+    if not url:
+        typer.echo("Set embed.query_url in the config, e.g. http://127.0.0.1:8765", err=True)
+        raise typer.Exit(1)
+    if stop:
+        try:
+            query_server.stop(url)
+        except query_server.QueryServerError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1) from None
+        typer.echo("Stopping.")
+        return
+    est = estimate_job(
+        cfg,
+        job="embed-server",
+        gpu=modal_embed.PRICED_AS,
+        expected_seconds=modal_query.EXPECTED_STARTUP_S + minutes * 60,
+        max_seconds=modal_query.max_seconds(minutes),
+        cpu_cores=modal_embed.CPU_CORES,
+        memory_gib=modal_embed.MEMORY_MIB / 1024,
+    )
+    typer.echo(f"Estimate: {est.describe()}")
+    ledger = CostLedger(cfg.costs_path)
+
+    def job() -> int:
+        # The address comes first: if it's taken, no GPU is started.
+        with (
+            query_server.QueryServer(url, model, lambda prompt: encode(prompt)) as server,
+            modal_query.running(cfg.embed.model_id, cfg.embed.revision) as encode,
+        ):
+            typer.echo("Starting the GPU and loading the model...")
+            encode(cfg.embed.query_prompt)
+            typer.echo(f"Ready: {model} at {url}, for {minutes} minutes")
+            server.run(minutes * 60)
+            return server.answered
+
+    try:
+        run_guarded(cfg, est, job, dry_run=True, ledger=ledger)
+        if dry_run:
+            typer.echo("Dry run: within budget, nothing started, nothing logged.")
+            return
+        if not yes and not typer.confirm("Start the GPU?"):
+            raise typer.Exit(1)
+        answered = run_guarded(cfg, est, job, ledger=ledger)
+    except BudgetExceeded as e:
+        typer.echo(f"Refused: {e}", err=True)
+        raise typer.Exit(2) from None
+    except typer.Exit:
+        raise
+    except Exception as e:
+        typer.echo(f"The embedding server failed ({type(e).__name__}: {e})", err=True)
+        raise typer.Exit(1) from None
+    last = [j for j in ledger.jobs() if j.job == est.job][-1]
+    typer.echo(f"Stopped after {answered} questions: {last.seconds}s, ~${last.counted_usd:.4f}")
 
 
 def _embed_on_modal(
@@ -567,6 +641,7 @@ def search_cmd(
         walker.WalkError,
         store.IndexUnavailable,
         encoder.EmbeddingsNotInstalled,
+        query_server.QueryServerError,
     ) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
@@ -1214,7 +1289,11 @@ def eval_retrieval(
             raise typer.Exit(1)
     try:
         scores = retrieval.run(cfg, resolved, wordings)
-    except (store.IndexUnavailable, encoder.EmbeddingsNotInstalled) as e:
+    except (
+        store.IndexUnavailable,
+        encoder.EmbeddingsNotInstalled,
+        query_server.QueryServerError,
+    ) as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
     if not scores:

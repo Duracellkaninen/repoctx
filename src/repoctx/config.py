@@ -87,7 +87,10 @@ class WikiConfig(_Strict):
 class EmbedConfig(_Strict):
     model_id: str = "Qwen/Qwen3-Embedding-0.6B"
     revision: str = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"  # pinned, so vectors stay comparable
-    where: Literal["local", "modal"] = "local"  # where chunks are embedded; queries always locally
+    where: Literal["local", "modal"] = "local"  # where chunks are embedded
+    # Queries are embedded on this computer's CPU, or, for big models, on a rented GPU: by a running
+    # `repoctx embed-server` at this address, which must be on this computer.
+    query_url: Annotated[str | None, Field(pattern=r"^http://127\.0\.0\.1:\d{4,5}$")] = None
     batch_size: Annotated[int, Field(gt=0)] = 16  # local only
     query_prompt: str = (  # goes in front of each query; the format is on the model's card
         "Instruct: Given a question or a bug report about a codebase, retrieve the source code "

@@ -112,6 +112,7 @@ def test_tools_are_read_only_and_cheap_to_load(cfg, repos, wiki):
     assert all(name in instructions for name in expected - {"list_repos", "read_chunk"})
     assert wiki or not any(name in instructions for name in (*WIKI_TOOLS, "notes"))
     assert "- sample (all languages): indexed at commit " in instructions
+    assert "grep for the exact names" in instructions
 
 
 def test_list_repos(cfg, repos, sample, agent):
@@ -138,8 +139,11 @@ def test_search_code(agent):
     assert out.count("chunk_id") == 3
     # Only the first three show code. The others are one line each, so they stay cheap.
     out = agent.ask("search_code", query="handler path", k=20)
-    rest = out[out.index("\n4. ") + 1 :].split("\n")
-    assert all("chunk_id" in line for line in rest)
+    rest, note = out[out.index("\n4. ") + 1 :].split("\n\n")
+    assert all("chunk_id" in line for line in rest.split("\n"))
+    assert (
+        note == mcp_server.NOT_EVERYTHING
+    )  # a list of the best matches isn't a list of every place
     assert "Nothing found" in agent.ask("search_code", query="zebra")
 
 
@@ -168,7 +172,7 @@ def test_long_results_are_cut_and_can_be_read_whole(cfg, tmp_path):
     agent = Agent(cfg, [config])
     out = agent.ask("search_code", query="pipeline", k=1)
     assert "step_38 = 38" in out and "step_39" not in out
-    assert out.endswith("[36 more lines: use read_chunk]")
+    assert out.endswith(f"[36 more lines: use read_chunk]\n\n{mcp_server.NOT_EVERYTHING}")
     chunk_id = out.split("chunk_id ")[1].split()[0]
     whole = agent.ask("read_chunk", chunk_id=chunk_id)
     assert whole == f"a.py:1-76 (of 76 lines)\ndef pipeline():\n{body.rstrip()}"

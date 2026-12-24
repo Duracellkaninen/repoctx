@@ -18,6 +18,7 @@ import sqlite_vec
 
 from repoctx import privacy
 from repoctx.config import EmbedConfig, RepoConfig
+from repoctx.index import query_server
 
 Batches = Iterable[tuple[list[int], list[bytes]]]
 LOCAL_MAX_CHARS = 24_000
@@ -116,7 +117,8 @@ def encode_locally(cfg: EmbedConfig, texts: list[str]) -> Batches:
 
 
 class QueryEncoder:
-    """Embeds search queries on the CPU. The model is loaded on first use and then kept."""
+    """Embeds search queries: on the CPU, with a model that is loaded on first use and then kept, or
+    by the embedding server at `query_url`."""
 
     def __init__(self, cfg: EmbedConfig):
         self.cfg = cfg
@@ -126,9 +128,11 @@ class QueryEncoder:
     def __call__(self, query: str) -> bytes:
         from repoctx.index import encoder
 
+        prompt = self.cfg.query_prompt + query
+        if self.cfg.query_url:
+            return query_server.ask(self.cfg.query_url, model_key(self.cfg), prompt)
         with self._loading:
             if self._model is None:
                 self._model = encoder.load_model(self.cfg.model_id, self.cfg.revision, "cpu")
-        prompt = self.cfg.query_prompt + query
         [(_, [vector])] = encoder.encode(self._model, [prompt], max_texts=1, max_chars=1)
         return vector
