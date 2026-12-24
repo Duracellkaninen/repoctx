@@ -108,7 +108,8 @@ The rules were set before the first run of this test.
 - **C can't search without repoctx** (`eval.no_search: [C]`): no Grep, Glob, or grep, rg, find, `git grep` and the like in the shell, also not to shorten test output. Reading files is allowed.
 - **Which bugs.** From the 34 above and the 15 bug fixes of the three smaller repos: the 3 that Claude failed at least once in the comparison of A to D (A and C had failed two each), and the 27 others with the most changed source lines in the real fix, all from Gitea. The size of the fix says something about difficulty over all bugs, but not within Gitea.
 - **Prompts** in `mcp/limit40/`: the same sentence as before plus the limit, and for C that searching is off and repoctx is there instead.
-- **Tried out first** on 5 of the Gitea bugs that are not among the 30.
+- **Tried out first** on 5 of the Gitea bugs that are not among the 30, one run each. Both conditions solved all 5, in 19 to 39 steps (A) and 23 to 40 (C); C was stopped at 40 twice, with a working fix. The block refused 5 commands and nothing got past it. The limit stayed at 40.
+- **`make` is refused in both conditions**, like every command that isn't on the allowed list. `go test` works, also for the integration tests.
 
 ## How the prompts were written
 The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
