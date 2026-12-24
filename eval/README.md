@@ -8,6 +8,7 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 | `candidates/<repo>.features.yaml` | Small feature commits after C, sources for convention tasks (`repoctx eval mine --kind feature`) |
 | `tasks/*.yaml` | The 47 curated tasks. `tasks/_templates/` has one template per type |
 | `tasks/_drafts/` | Reserve tasks that weren't picked; some prompts are still TODO. Folders starting with `_` are skipped |
+| `tasks/_gitea/`, `mcp/gitea/` | 34 bug fixes from a much larger repo, and the conditions A, R and T for them |
 | `preflight/<task>.json` | Pre-flight results (gitignored) |
 | `mcp/<cond>.json` | MCP config per condition. `{repo}`, `{cutoff}` and the like are filled in for each run |
 | `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
@@ -38,7 +39,7 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
      | Tokens on questions | 13.5M | not run | 9.3M, -31% (-44 to -13) |
 
      T saves tokens on bugs without solving fewer. On questions it answers worse: it missed the bar set before rounds 2 and 3 (at most 0.05 points per question below A; it was 0.11 below). All 5 zeros are on the same 2 questions, where it read a few chunks and missed code elsewhere that changes the answer. Three of A's answers got full marks from both judge passes but no grade, because of filler text in the judge's error field; they count as 1 here.
-   - T in this table is commit `0b560aa`. Two changes since then should help with questions. Advice to grep for the exact names of settings was not enough: 35.8 points with 10.5M tokens, where the bar is 37.5. So `search_code` now also lists the lines outside tests that set a name from the query. That second change hasn't been measured yet.
+   - T in this table is commit `0b560aa`. Two changes since then should help with questions. Advice to grep for the exact names of settings was not enough: 35.8 points with 10.5M tokens, where the bar is 37.5. So `search_code` now also lists the lines outside tests that set a name from the query. With that second change T got 37.5 points with 10.1M tokens, exactly on the bar. It was then checked once on the 25 eval questions, two runs each: T 45 of 50 points, A 44.5 (+0.01 per question, range -0.08 to +0.11), and T used 12% fewer tokens (range -28% to +5%). So T no longer answers questions worse, but the saving on questions isn't certain.
    - If an MCP server doesn't start, the run stops and isn't saved, because it would measure another condition.
 5. `repoctx eval judge`: a separate Claude grades the QA answers. All the facts in `key.must_mention` give 1, some of them 0.5. It sees the question, the key and the answer, but not the model or condition, and it has no tools. It grades every answer twice, and an answer only gets a grade if both agree.
    - `repoctx eval grade` lets you grade whatever it left open.
@@ -56,7 +57,7 @@ setup_cmd:
   - {when: bun.lock, cmd: "bun install --frozen-lockfile"}
 ```
 
-`eval.path_prepend` in `config.yaml` puts directories first on PATH for setup, checks and the agent, so an eval toolchain (e.g. a Node version installed with fnm) doesn't have to replace the system one.
+`eval.path_prepend` in `config.yaml` puts directories first on PATH for setup, checks and the agent, so an eval toolchain (e.g. a Node version installed with fnm) doesn't have to replace the system one. On Windows the agent also gets the bash that belongs to the first Git there, because bash puts its own Git first.
 
 On Windows, `npx` can't start binaries that pnpm installed (it looks for them outside `node_modules`). In pnpm checkouts, write checks with `pnpm exec <tool>`; `npx` works for npm and bun installs.
 
@@ -79,8 +80,19 @@ The cutoffs are after the eval model's training data cutoff (June 2026). For QA 
 - **Extension:** How would you add a new X (plugin, middleware, task option)? Which existing one is the best model to copy?
 - **Testing:** How do the tests for X build their fixtures? Which helper do they use?
 
+## The Gitea bugs
+Claude solves most bugs in the three smaller repos under every condition, so they can't show a difference in quality. `tasks/_gitea/` has 34 fixes made after 2026-08-31 in Gitea, about 500,000 lines of Go.
+
+- **How they were picked.** The rule was set before any agent run: titles that start with `fix` and describe one clear problem, tests that don't use names made up in the fix, at most 5 bugs per part of Gitea, and none of the 100 fixes that the search was tuned on. First came fixes that change 3 or more source files, then 2-file fixes with the most changed lines. Every bug's tests gave the same result in two separate checks.
+- **What counts as solved.** `check.must_pass` lists the (sub)tests that must pass, and only those decide. On Windows, Gitea's tests often can't delete their temporary files afterwards, so the exit code says little.
+- **The code that repoctx searches** is the bug's own checkout (`{checkout}` in `mcp/gitea/T.json`), not the cutoff, because some bugs are months newer. Index and embed each one: `repoctx index gitea --at <commit>`, then one `repoctx embed gitea --at <commit> --at <commit> ...` for all of them. T searches with Qwen3-Embedding-4B, through `repoctx embed-server`.
+- **Settings.** `eval.one_run_dir: true` uses the same folder for every run, because Go's build cache depends on the path. Run only one `eval run` or `preflight` at a time with it, also because Gitea's integration tests use fixed ports. Gitea needs Git 2.43 or newer.
+- **Command:** `repoctx eval run --cond T --repeat 2 --tasks-dir eval/tasks/_gitea --mcp-dir eval/mcp/gitea --runs-dir eval/runs/_gitea`.
+
 ## How the prompts were written
 The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
+
+The Gitea bug reports were written by Claude from the public issue or change description and the tests, without the code of the fix. A second Claude compared each one with the tests and repaired what was missing, wrong or a hint. Claude, not a person, did the last check.
 
 The understanding questions and their answer keys were also drafted by Claude, in a separate session that saw only the code at the cutoff. Another session checked every answer against that code and, where possible, by running it; each task's `notes` says how. Of 40 drafts, one was dropped and four were corrected, and a person picked the final 25. Every question ends with "Answer from the code in this repository." That line was added after a first baseline run, in which Claude Sonnet 5 answered four of the `task` questions from memory without opening a file; all 25 were then run again. Questions written by a Claude model may suit a Claude agent, but every condition gets the same ones, so the comparison between conditions still holds.
 

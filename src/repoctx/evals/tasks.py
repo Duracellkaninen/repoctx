@@ -56,6 +56,9 @@ class TaskSetup(_Strict):
 class TaskCheck(_Strict):
     cmd: str | None = None
     timeout_s: int = Field(default=900, gt=0)
+    # Go only: the (sub)tests that `cmd` (`go test -v ...`) has to report as passed. Then they
+    # decide, not the exit code, which also fails for a neighbouring test or a failed cleanup.
+    must_pass: list[str] = Field(default_factory=list)
 
 
 class Task(_Strict):

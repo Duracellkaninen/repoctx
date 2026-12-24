@@ -179,7 +179,10 @@ def update_cmd(
 def embed_cmd(
     ctx: typer.Context,
     repo: Annotated[str, typer.Argument(help="Repo name from repos.yaml. Index it first.")],
-    at: Annotated[str | None, typer.Option("--at", help="Embed the index of a commit.")] = None,
+    at: Annotated[
+        list[str] | None,
+        typer.Option("--at", help="Embed the index of a commit (repeatable: all in one job)."),
+    ] = None,
     where: Annotated[
         str | None, typer.Option(help="local or modal (default: embed.where in config.yaml).")
     ] = None,
@@ -213,12 +216,13 @@ def embed_cmd(
         saved = n
 
     try:
-        commit = walker.resolve_commit(r.path, at) if at else None
-        with (
-            store.open_index(store.index_path(r, cfg.data_dir, commit)) as con,
-            embed.with_vectors(con, vectors),
-        ):
-            todo = embed.missing(con, model)
+        todo: dict[str, str] = {}
+        for commit in [walker.resolve_commit(r.path, a) for a in at] if at else [None]:
+            with (
+                store.open_index(store.index_path(r, cfg.data_dir, commit)) as con,
+                embed.with_vectors(con, vectors),
+            ):
+                todo |= embed.missing(con, model)
         texts = list(todo.values())
         typer.echo(f"{r.name}: {len(texts)} chunks to embed ({sum(map(len, texts))} characters)")
         if not texts:
@@ -932,14 +936,17 @@ def _run_line(rec: dict) -> str:
     return ", ".join(parts)
 
 
-def _check_eval_data(cfg: Config, tasks: list[ResolvedTask]) -> None:
-    """The agent needs each repo's index and wiki at the cutoff, or the runs would be wasted."""
+def _check_eval_data(cfg: Config, tasks: list[ResolvedTask], mcp_config: str) -> None:
+    """The agent needs the index (and wiki) its MCP server reads, or the runs would be wasted."""
+    at_checkout, wiki = "{checkout}" in mcp_config, '"--wiki"' in mcp_config
+    needed = {(rt.repo.name, rt.checkout if at_checkout else rt.cutoff): rt.repo for rt in tasks}
     missing = []
-    for repo, cutoff in {rt.repo.name: (rt.repo, rt.cutoff) for rt in tasks}.values():
-        if not store.index_path(repo, cfg.data_dir, cutoff).exists():
-            missing.append(f"repoctx index {repo.name} --at {cutoff[:12]}")
-        if not (wiki_render.wiki_dir(repo, cfg.data_dir, cutoff) / "overview.md").exists():
-            missing.append(f"repoctx wiki build {repo.name} --at {cutoff[:12]}")
+    for (_, commit), repo in needed.items():
+        if not store.index_path(repo, cfg.data_dir, commit).exists():
+            missing.append(f"repoctx index {repo.name} --at {commit[:12]}")
+        wiki_dir = wiki_render.wiki_dir(repo, cfg.data_dir, commit)
+        if wiki and not (wiki_dir / "overview.md").exists():
+            missing.append(f"repoctx wiki build {repo.name} --at {commit[:12]}")
     if missing:
         typer.echo("Run these first:\n  " + "\n  ".join(missing), err=True)
         raise typer.Exit(1)
@@ -1014,8 +1021,9 @@ def eval_run(
         "repos_file": str(resolve_repos_path(repos_file).resolve()),
         "config_file": str(p.resolve()) if (p := resolve_config_path(_config_option(ctx))) else "",
     }
-    if "{cutoff}" in mcp_config.read_text(encoding="utf-8"):  # repoctx is one of the servers
-        _check_eval_data(_cfg(ctx), [rt for rt, _ in todo])
+    servers = mcp_config.read_text(encoding="utf-8")
+    if "{cutoff}" in servers or "{checkout}" in servers:  # repoctx is one of the servers
+        _check_eval_data(_cfg(ctx), [rt for rt, _ in todo], servers)
     if dry_run:
         for rt, n in todo:
             typer.echo(f"  {rt.id} r{n}  [{rt.task.type}, {rt.repo.name} @ {rt.checkout[:10]}]")

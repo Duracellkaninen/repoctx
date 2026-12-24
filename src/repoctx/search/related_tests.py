@@ -11,11 +11,14 @@ import math
 import posixpath
 import re
 import sqlite3
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 MAX_NAMES = 200  # per source file, so a huge file stays fast
 MIN_SHARE = 0.25  # leave out tests that score less than this share of the best one
+BIG_FOLDER = 20  # test files; running all of such a Go folder can take longer than an agent waits
+_GO_TEST = re.compile(r"^func (Test\w+)\(", re.MULTILINE)
 _TEST_MARK = re.compile(r"^test[_-]|[._-](test|spec)s?$", re.IGNORECASE)
 
 
@@ -86,28 +89,49 @@ def find(con: sqlite3.Connection, paths: list[str], limit: int = 3) -> list[Rela
     return [t for t in ranked if t.score >= MIN_SHARE * ranked[0].score][:limit]
 
 
+def big_folders(con: sqlite3.Connection) -> set[str]:
+    """Folders with so many test files that running all of them takes too long."""
+    paths = [p for (p,) in con.execute("SELECT path FROM files WHERE is_test") if is_runnable(p)]
+    count = Counter(posixpath.dirname(p) for p in paths)
+    return {folder for folder, n in count.items() if n >= BIG_FOLDER}
+
+
 def command(
     tests: list[str],
     sources: list[str],
     read: Callable[[str], str | None],
     template: str | None = None,
+    big: Collection[str] = (),
 ) -> str | None:
     """How to run these test files, or None if the repo's test program isn't one we know.
 
     `template` is `test_cmd` in repos.yaml: `{files}` is replaced by the test files, `{folders}` by
     their folders and those of the source files. Without either, it runs everything, so it's no use.
+    In a Go folder that is in `big` and has none of the source files, only the tests in `tests` run.
     """
     if not tests:
         return None
+    go = tests[0].endswith(".go")
+    own = {posixpath.dirname(p) for p in sources}
+    named: dict[str, list[str]] = {}  # folder -> the test functions to run there
+    for t in tests:
+        folder = posixpath.dirname(t)
+        if go and folder in big and folder not in own:
+            named.setdefault(folder, []).extend(_GO_TEST.findall(read(t) or ""))
+    named = {folder: names for folder, names in named.items() if names}
     # Go tests a folder at a time. The source file's own folder is where a new test would go.
-    around = (posixpath.dirname(p) for p in (*sources, *tests))
+    around = [d for d in map(posixpath.dirname, (*sources, *tests)) if d not in named]
     folders = " ".join(dict.fromkeys(f"./{d}" if d else "." for d in around))
     files = " ".join(f'"{t}"' if " " in t else t for t in tests)
+    if go and not (template and ("{files}" in template or "{folders}" in template)):
+        template = "go test {folders}"
+    if template and "{folders}" in template and named:
+        parts = [folders] if folders else []
+        parts += [f'-run "^({"|".join(names)})$" ./{folder}' for folder, names in named.items()]
+        return "\n".join(template.replace("{files}", files).replace("{folders}", p) for p in parts)
     if template and ("{files}" in template or "{folders}" in template):
         return template.replace("{files}", files).replace("{folders}", folders)
     kind = tests[0].rsplit(".", 1)[-1]
-    if kind == "go":
-        return f"go test {folders}"
     if kind == "py":
         return f"python -m pytest -q {files}"
     try:

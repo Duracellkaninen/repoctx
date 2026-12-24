@@ -421,11 +421,12 @@ def create_server(
         paths = [clean_path(f) for f in files]
         with store.open_index(lib.index_path(target)) as con:
             tests = related_tests.find(con, paths)
+            big = related_tests.big_folders(con)
         if not tests:
             return f"No tests found for {', '.join(paths)}. search_code may still find some."
         source = walker.Source(target.path, target.languages, commit)
         run = related_tests.command(
-            [t.path for t in tests], paths, source.read_text, target.test_cmd
+            [t.path for t in tests], paths, source.read_text, target.test_cmd, big
         )
         lines = [
             f"- {t.path}" + (f" (uses {', '.join(t.uses[:5])})" if t.uses else "") for t in tests

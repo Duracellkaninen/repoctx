@@ -90,6 +90,11 @@ def fill_mcp_config(template: Path, out: Path, values: dict[str, str]) -> Path:
     return out
 
 
+def checkout_dir(ec: EvalConfig, repo: RepoConfig, *parts: str) -> Path:
+    """Where a checkout goes: its own folder, or with `one_run_dir` the repo's only one."""
+    return work_dir(ec).joinpath(*(("one", repo.name) if ec.one_run_dir else parts))
+
+
 def run_stem(task_id: str, repeat: int) -> str:
     return f"{task_id}.r{repeat}"
 
@@ -137,14 +142,21 @@ def _has_object(repo: Path, sha: str) -> bool:
 _CLONE_OPTS = ("-c", "core.autocrlf=false", "-c", "core.longpaths=true")
 
 
-def ensure_snapshot(src: Path, sha: str, root: Path) -> Path:
-    """A clone of `src` whose only history is `sha` and its ancestors. Built once, then reused."""
+def ensure_snapshot(src: Path, sha: str, root: Path, base: str | None = None) -> Path:
+    """A clone of `src` whose only history is `sha` and its ancestors. Built once, then reused.
+
+    With `base`, an ancestor of `sha`, it borrows the objects of that commit's snapshot instead of
+    copying them, so many snapshots of a big repo fit on the disk. Later commits stay invisible.
+    """
     dest = root / "snapshots" / f"{src.name}-{sha[:12]}"
     marker = dest / ".git" / _SNAPSHOT_MARKER
     if marker.exists() and marker.read_text(encoding="utf-8").strip() == sha:
         return dest
     _rmtree(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    borrow = (
+        ["--reference", str(ensure_snapshot(src, base, root))] if base not in (None, sha) else []
+    )
     g = mining._git
     g(
         dest.parent,
@@ -153,6 +165,7 @@ def ensure_snapshot(src: Path, sha: str, root: Path) -> Path:
         "--no-local",
         "--no-tags",
         "--no-checkout",
+        *borrow,
         *_CLONE_OPTS,
         str(src),
         dest.name,
@@ -215,7 +228,7 @@ def _tail(data: bytes | str, n: int = OUTPUT_TAIL_CHARS) -> str:
 
 
 def run_shell(
-    cmd: str, cwd: Path, timeout_s: int, env: dict[str, str] | None = None
+    cmd: str, cwd: Path, timeout_s: int, env: dict[str, str] | None = None, tail: bool = True
 ) -> dict[str, Any]:
     t0 = time.monotonic()
     proc = subprocess.Popen(
@@ -241,7 +254,7 @@ def run_shell(
         "passed": rc == 0,
         "timed_out": timed_out,
         "seconds": round(time.monotonic() - t0, 2),
-        "output_tail": _tail(out or b""),
+        "output_tail": _tail(out or b"") if tail else (out or b"").decode("utf-8", "replace"),
     }
 
 
@@ -465,6 +478,25 @@ def token_summary(result: dict[str, Any] | None) -> dict[str, int]:
     return totals
 
 
+_GO_RESULT_RE = re.compile(r"^\s*--- (PASS|FAIL|SKIP): (\S+)", re.M)
+
+
+def run_check(rt: ResolvedTask, run_dir: Path, env: dict[str, str]) -> dict[str, Any]:
+    """The task's check command; with `must_pass`, the named tests decide whether it passed."""
+    check = rt.task.check
+    assert check.cmd
+    result = run_shell(check.cmd, run_dir, check.timeout_s, env, tail=not check.must_pass)
+    if check.must_pass:
+        output = result["output_tail"]
+        states: dict[str, set[str]] = {}
+        for state, name in _GO_RESULT_RE.findall(output):
+            states.setdefault(name, set()).add(state)
+        result["not_passed"] = [t for t in check.must_pass if states.get(t) != {"PASS"}]
+        result["passed"] = not result["not_passed"]
+        result["output_tail"] = _tail(output)
+    return result
+
+
 def setup_checkout(ec: EvalConfig, repo: RepoConfig, run_dir: Path) -> dict[str, Any] | None:
     """Run the repo's setup command for this checkout; None when the repo has none."""
     try:
@@ -478,9 +510,9 @@ def setup_checkout(ec: EvalConfig, repo: RepoConfig, run_dir: Path) -> dict[str,
 # ---------------------------------------------------------------- scoring
 
 
-def _git_bash() -> Path | None:
-    """Git for Windows' bash (a plain `which bash` can find WSL's)."""
-    git = shutil.which("git")
+def _git_bash(path: str | None = None) -> Path | None:
+    """The bash of Git for Windows on this PATH (a plain `which bash` can find WSL's)."""
+    git = shutil.which("git", path=path)
     for parent in Path(git).parents if git else ():
         if (bash := parent / "bin" / "bash.exe").exists():
             return bash
@@ -498,8 +530,10 @@ def agent_env(ec: EvalConfig, run_dir: Path) -> dict[str, str]:
     # npx may only run what the project installed: no downloads, also not from earlier ones.
     env["NPM_CONFIG_YES"] = "false"
     env["NPM_CONFIG_CACHE"] = str(work_dir(ec) / "npm-cache")
-    if os.name == "nt" and (bash := _git_bash()):
+    if os.name == "nt" and (bash := _git_bash(env.get("PATH"))):
         env["NPM_CONFIG_SCRIPT_SHELL"] = str(bash)  # with cmd.exe, npx can't start pnpm's binaries
+        # Bash puts its own Git first, so a newer Git in `path_prepend` needs its bash as well.
+        env["CLAUDE_CODE_GIT_BASH_PATH"] = str(bash)
     return env
 
 
@@ -571,13 +605,18 @@ def run_task(
     transcript = out_dir / f"{stem}.transcript.jsonl"
     patch_file = out_dir / f"{stem}.patch"
     root = work_dir(ec)
-    run_dir = root / "runs" / cond / stem
+    run_dir = checkout_dir(ec, rt.repo, "runs", cond, stem)
     run_dir.parent.mkdir(parents=True, exist_ok=True)
     # The filled-in config is next to the checkout, so the agent's own files are the same for all.
     mcp_config = fill_mcp_config(
         mcp_config_path(cond, mcp_dir),
         run_dir.with_name(f"{stem}.mcp.json"),
-        {"repo": rt.repo.name, "cutoff": rt.cutoff, **(mcp_values or {})},
+        {
+            "repo": rt.repo.name,
+            "cutoff": rt.cutoff,
+            "checkout": rt.checkout,
+            **(mcp_values or {}),
+        },
     )
     note = prompt_note(cond, mcp_dir)
     prompt = f"{task.prompt.rstrip()}\n\n{note}" if note else task.prompt
@@ -607,7 +646,7 @@ def run_task(
         "patch_file": patch_file.name,
     }
     try:
-        snapshot = ensure_snapshot(rt.repo.path, rt.checkout, root)
+        snapshot = ensure_snapshot(rt.repo.path, rt.checkout, root, base=rt.cutoff)
         prepare_run_dir(snapshot, run_dir)
         verify_history(run_dir, rt.repo.path, rt.checkout, [rt.fix] if rt.fix else [])
         setup = setup_checkout(ec, rt.repo, run_dir)
@@ -668,16 +707,14 @@ def run_task(
         # Scoring always runs, whatever the status: a timed-out fix still counts as an attempt.
         if task.type == "bugfix":
             record["hidden_tests"] = apply_hidden_tests(rt, run_dir)
-            assert task.check.cmd
-            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s, env)
+            record["check"] = run_check(rt, run_dir, env)
             record["passed"] = record["check"]["passed"]
         elif task.type == "qa":
             record["qa"] = qa_scores(rt, answer, run_dir)
         else:
             if rt.fix:
                 record["hidden_tests"] = apply_hidden_tests(rt, run_dir)
-            assert task.check.cmd
-            record["check"] = run_shell(task.check.cmd, run_dir, task.check.timeout_s, env)
+            record["check"] = run_check(rt, run_dir, env)
             regex = task.helper_regex()
             used = bool(regex and regex.search(added_lines(patch.decode("utf-8", "replace"))))
             record["convention"] = {"tests_passed": record["check"]["passed"], "helper_used": used}

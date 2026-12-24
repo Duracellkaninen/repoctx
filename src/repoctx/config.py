@@ -195,6 +195,9 @@ class EvalConfig(_Strict):
     allowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_ALLOWED_TOOLS))
     disallowed_tools: list[str] = Field(default_factory=lambda: list(_EVAL_DISALLOWED_TOOLS))
     work_dir: Path | None = None  # checkouts go here; None = <system temp>/repoctx-eval
+    # Every run of a repo in the same folder. Go then reuses what it built for earlier runs, which
+    # saves minutes per run in a big repo. Only one `eval run` or `preflight` at a time.
+    one_run_dir: bool = False
     # Put first on PATH for setup, checks and the agent (e.g. a Node version from fnm),
     # so eval toolchains don't have to replace system-wide ones.
     path_prepend: list[Path] = Field(default_factory=list)

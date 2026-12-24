@@ -136,6 +136,16 @@ def test_an_index_of_a_commit_shares_vectors_with_the_working_tree(repos, model)
     assert "0 chunks to embed" in run("embed", "open", "--at", "HEAD")
 
 
+def test_the_indexes_of_several_commits_in_one_job(repos, model):
+    first = repos.git("rev-parse", "HEAD")
+    banana = "package web\n\n// reads one banana\nfunc Read() {}\n"
+    second = repos.commit("banana", {"web/parse.go": banana})
+    for commit in (first, second):
+        run("index", "open", "--at", commit)
+    assert "4 chunks to embed" in run("embed", "open", "--at", first, "--at", second)
+    assert "0 chunks to embed" in run("embed", "open", "--at", first)
+
+
 def test_an_interrupted_run_keeps_what_it_had_and_continues(repos, monkeypatch, model):
     def stops_early(cfg, texts):
         yield [0], [vector_of(texts[0])]

@@ -1,0 +1,1 @@
+When you change code, finish the whole change first and then run only the tests that cover the files you changed, once. If they pass, stop: don't run them again, don't run other tests and don't write scripts to try it out. If something fails because of your change, fix it and run them again.

@@ -34,10 +34,13 @@ INFO = "info"  # convention task without a fix: one run at C, nothing to compare
 def task_hash(rt: ResolvedTask) -> str:
     """Changes whenever anything that affects the preflight result changes."""
     setup = rt.repo.setup_cmd
+    check = rt.task.check.model_dump()
+    if not check["must_pass"]:
+        del check["must_pass"]  # so results from before it existed stay valid
     parts = {
         "checkout": rt.checkout,
         "fix": rt.fix,
-        "check": rt.task.check.model_dump(),
+        "check": check,
         "hidden_tests": [(c.path, c.status) for c in rt.hidden_tests],
         "setup": setup if setup is None or isinstance(setup, str) else
                  [s.model_dump() for s in setup],
@@ -60,10 +63,10 @@ def _side(
     ec: EvalConfig, rt: ResolvedTask, commit: str, *, hidden: bool, name: str, keep: bool
 ) -> dict[str, Any]:
     root = runner.work_dir(ec)
-    run_dir = root / "preflight" / rt.id / name
+    run_dir = runner.checkout_dir(ec, rt.repo, "preflight", rt.id, name)
     side: dict[str, Any] = {"commit": commit}
     try:
-        snapshot = runner.ensure_snapshot(rt.repo.path, commit, root)
+        snapshot = runner.ensure_snapshot(rt.repo.path, commit, root, base=rt.cutoff)
         runner.prepare_run_dir(snapshot, run_dir)
         forbidden = [rt.fix] if rt.fix and commit != rt.fix else []
         runner.verify_history(run_dir, rt.repo.path, commit, forbidden)
@@ -74,10 +77,7 @@ def _side(
                 return side
         if hidden:
             side["hidden_tests"] = runner.apply_hidden_tests(rt, run_dir)
-        assert rt.task.check.cmd
-        side["check"] = runner.run_shell(
-            rt.task.check.cmd, run_dir, rt.task.check.timeout_s, ec.env()
-        )
+        side["check"] = runner.run_check(rt, run_dir, ec.env())
     except (runner.RunSetupError, mining.GitError, OSError) as e:
         side["error"] = f"{type(e).__name__}: {e}"
     finally:

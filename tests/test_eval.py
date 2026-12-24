@@ -12,7 +12,14 @@ from typer.testing import CliRunner
 from repoctx.cli import app
 from repoctx.config import EvalConfig, load_config, load_repos
 from repoctx.evals import grading, judge, report, retrieval, reword, runner
-from repoctx.evals.tasks import Task, TaskFileError, load_tasks, resolve_task, validate_all
+from repoctx.evals.tasks import (
+    Task,
+    TaskCheck,
+    TaskFileError,
+    load_tasks,
+    resolve_task,
+    validate_all,
+)
 from repoctx.index import store
 from repoctx.privacy import AGENTS, PrivacyError, RepoRegistry
 from repoctx.wiki import render
@@ -222,6 +229,71 @@ def test_snapshot_cuts_history(proj):
     assert runner.ensure_snapshot(proj.repo.path, proj.c1, proj.tmp / "work") == snap  # reused
     with pytest.raises(runner.RunSetupError):
         runner.verify_history(proj.repo.path, proj.repo.path, proj.later, [proj.fix])
+
+
+def test_snapshot_borrows_from_the_cutoff(proj):
+    work = proj.tmp / "work"
+    snap = runner.ensure_snapshot(proj.repo.path, proj.c1, work, base=proj.c0)
+    assert (snap / ".git/objects/info/alternates").exists()
+    run_dir = proj.tmp / "run"
+    runner.prepare_run_dir(snap, run_dir)
+    runner.verify_history(run_dir, proj.repo.path, proj.c1, [proj.fix, proj.later])
+    assert "more" in (run_dir / "README.md").read_text(encoding="utf-8")
+    same = runner.ensure_snapshot(proj.repo.path, proj.c0, work, base=proj.c0)
+    assert not (same / ".git/objects/info/alternates").exists()
+
+
+GO_OUTPUT = """
+=== RUN   TestA
+    --- PASS: TestA/one_(x) (0.00s)
+    --- FAIL: TestA/two (0.00s)
+--- FAIL: TestA (0.01s)
+--- PASS: TestB (0.00s)
+panic: could not delete the database
+"""
+
+
+@pytest.mark.parametrize(
+    ("must_pass", "not_passed"),
+    [
+        (["TestA/one_(x)", "TestB"], []),
+        (["TestA/two", "TestB"], ["TestA/two"]),
+        (["TestB", "TestC"], ["TestC"]),
+        (["TestA/one"], ["TestA/one"]),
+        ([], None),
+    ],
+)
+def test_named_tests_decide(tmp_path, must_pass, not_passed):
+    script = tmp_path / "out.py"
+    script.write_text(f"print({GO_OUTPUT!r} + 'x' * 9000)\nraise SystemExit(1)\n", encoding="utf-8")
+    check = {"cmd": f'"{PY}" "{script}"', "must_pass": must_pass}
+    rt = SimpleNamespace(task=SimpleNamespace(check=TaskCheck.model_validate(check)))
+    result = runner.run_check(rt, tmp_path, dict(os.environ))
+    assert result["exit_code"] == 1
+    assert result["passed"] is (not_passed == [])
+    assert result.get("not_passed") == not_passed
+    assert len(result["output_tail"]) <= runner.OUTPUT_TAIL_CHARS
+
+
+def test_one_run_dir(proj):
+    write_config(proj.tmp, one_run_dir=True)
+    result = cli.invoke(app, ["eval", "run", "--cond", "A", "--keep"])
+    assert result.exit_code == 0, result.output
+    recs = runner.load_records()
+    assert len(recs) == 3 and all(r["status"] == "ok" for r in recs)
+    assert [d.name for d in (proj.tmp / "work" / "one").iterdir()] == ["calc"]
+    assert not (proj.tmp / "work" / "runs").exists()
+
+
+def test_index_at_the_checkout(proj):
+    mcp = Path("eval/mcp")
+    server = {"command": PY, "args": ["serve", "--at", "{checkout}"]}
+    mcp.mkdir(parents=True, exist_ok=True)
+    (mcp / "Z.json").write_text(json.dumps({"mcpServers": {"r": server}}), encoding="utf-8")
+    result = cli.invoke(app, ["eval", "run", "--cond", "Z", "--type", "bugfix"])
+    assert result.exit_code == 1
+    assert f"repoctx index calc --at {proj.c1[:12]}" in result.output
+    assert "wiki build" not in result.output  # this server doesn't read the wiki
 
 
 def test_eval_run_end_to_end(proj, monkeypatch):
@@ -503,6 +575,22 @@ def test_agent_env_uses_the_projects_tools(tmp_path, monkeypatch):
     assert env["PATH"].split(os.pathsep) == [str(scripts), "tools", "system"]
     assert env["VIRTUAL_ENV"] == str(tmp_path / ".venv")
     assert str(scripts) not in ec.env()["PATH"]  # setup and checks are unchanged
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Git Bash is only on Windows")
+def test_agent_gets_the_bash_of_the_git_it_should_use(tmp_path, monkeypatch):
+    for name in ("old", "new"):
+        for file in ("cmd/git.exe", "bin/bash.exe"):
+            (tmp_path / name / file).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name / file).touch()
+    monkeypatch.setenv("PATH", str(tmp_path / "old/cmd"))
+    monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", "from the parent session")
+    ec = EvalConfig(work_dir=tmp_path / "work")
+    bash = runner.agent_env(ec, tmp_path)["CLAUDE_CODE_GIT_BASH_PATH"]
+    assert Path(bash) == tmp_path / "old/bin/bash.exe"
+    ec = EvalConfig(work_dir=tmp_path / "work", path_prepend=[tmp_path / "new/cmd"])
+    bash = runner.agent_env(ec, tmp_path)["CLAUDE_CODE_GIT_BASH_PATH"]
+    assert Path(bash) == tmp_path / "new/bin/bash.exe"
 
 
 def test_eval_run_refuses_to_mix_models(proj):

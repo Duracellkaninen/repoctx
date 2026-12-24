@@ -1,0 +1,1531 @@
+# 34 bug-fix tasks from Gitea, for the bigger test (`eval run --tasks-dir eval/tasks/_gitea`).
+# The agent sees only `prompt`. A separate Claude wrote each one from the public issue or change
+# description and the tests, without the code of the fix; a second one checked it. The tests in
+# `must_pass` decide: at least one of them fails without the fix.
+tasks:
+- id: gitea-bf-38988
+  type: bugfix
+  repo: gitea
+  prompt: |
+    On a public repository, a user without write access can approve a pull request, but the approval is shown as not counting towards the required approvals. That user then has no way to take the approval back by re-requesting a review from themselves.
+
+    Example: `dana` can read `acme/widgets` but is not a collaborator. She approves an open pull request opened by someone else, and her approval is recorded as an uncounted (non-official) one. Later she wants to look at it again, so she re-requests her own review, i.e. a review request on that pull request where both the requester and the requested reviewer are `dana`. Gitea refuses it as not a valid review request, and her approval stays in place.
+
+    What I expect: if a reviewer's current review on an open pull request is an approval, they can re-request a review from themselves, even if they have no write access and the approval doesn't count. After that, their current review on the pull request should be a pending review request instead of the approval. That review request must also be non-official, because re-requesting must not make their review start counting.
+
+    This should only open up the case of retracting your own approval. These must still be refused with the same "not a valid review request" error as today:
+
+    - the same kind of user has only left a comment review, not an approval, and requests a review from themselves
+    - the repository is archived, even if the user's current review is an approval
+  key:
+    files:
+    - models/issues/review.go
+    - routers/web/repo/issue_page_meta.go
+    - services/issue/pull.go
+    - services/issue/review_request.go
+  setup:
+    apply_tests_from: d93bd06d0c29c3f57783818e191b98c14494a836
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestReviewRequestRetractOwnApproval)$" ./services/issue
+    timeout_s: 1200
+    must_pass:
+    - TestReviewRequestRetractOwnApproval/approval
+    - TestReviewRequestRetractOwnApproval/archived_repository
+    - TestReviewRequestRetractOwnApproval/comment
+  notes: 'fix: allow re-requesting uncounted review approvals (#38988) | fix d93bd06d0c (2026-09-08) |
+    pull requests'
+- id: gitea-bf-40194
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I blocked a user, mallory, who then could no longer comment on issues in my repository but could still review its pull requests. Blocks seem to be ignored for reviews: mallory could submit reviews, add code comments on the diff and reply to existing review comments, both on the web and through the API. The same happens when the pull request's author, not the repository owner, has blocked the reviewer.
+
+    If the repository owner or the pull request author has blocked a user, that user's attempts should be refused and no comment should be saved:
+
+    - Web: submitting a review, or adding a code comment on the changed files page, should return 400.
+    - API: these should return 403, including when the user already has a pending review:
+      - `POST /api/v1/repos/alice/demo/pulls/5/reviews`
+      - `POST /api/v1/repos/alice/demo/pulls/5/reviews/{id}`
+      - `POST /api/v1/repos/alice/demo/pulls/5/comments/{id}/replies`
+
+    Exceptions:
+
+    - Repository admins are exempt from blocks, as they already are for issue comments.
+    - Someone whose review counts as official (for example, a collaborator with write access when no branch protection rule applies) and who is blocked only by the author must still be able to review, and submitting a review on the web should succeed as usual. Otherwise an author could stop a maintainer from requesting changes. An ordinary user blocked by the author gets the 400.
+
+    Locked pull requests must keep working as they do now: a user without write access gets the same 400 on the web and 403 from the API for all the actions above, with nothing saved, while the repository owner can still post a review through the API (200).
+  key:
+    files:
+    - routers/api/v1/repo/pull_review.go
+    - routers/web/repo/pull_review.go
+    - services/pull/review.go
+  setup:
+    apply_tests_from: 8d14c9af20649e6ee2c10f6ce0e7ac444c0a7e3c
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPullReview)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestPullReview/LockedOrBlocked
+    - TestPullReview/ReviewerMissed
+  notes: 'fix(pull): enforce user blocks on pull request reviews (#40194) | fix 8d14c9af20 (2026-11-06)
+    | pull requests'
+- id: gitea-bf-39488
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Downloading a scoped npm package from the Gitea package registry depends on how the client percent-encodes the package name in the URL. I published `@acme/widget` version 1.0.0 under the owner `alice`. Fetching the tarball works when the name is written as `@acme/widget` or `@acme%2fwidget`, but not for every equivalent encoding of the same name, so some clients can't download a package that is there and that they have access to.
+
+    These should all point to the same package:
+
+    - `/api/packages/alice/npm/@acme/widget`
+    - `/api/packages/alice/npm/@acme%2Fwidget` (uppercase `%2F`)
+    - `/api/packages/alice/npm/%40acme%2fwidget` (the `@` encoded as well)
+
+    For each of them, both download URL forms should work:
+
+    - `GET <package URL>/-/1.0.0/widget-1.0.0.tgz`
+    - `GET <package URL>/-/widget-1.0.0.tgz`
+
+    For example:
+
+    `curl -H "Authorization: Bearer <token>" https://gitea.example.com/api/packages/alice/npm/%40acme%2fwidget/-/1.0.0/widget-1.0.0.tgz`
+
+    I expect 200 with exactly the uploaded tarball content in every case, whether or not the `@` is encoded and whether the slash is sent as `/`, `%2f` or `%2F`. Every successful download should also add one to the download count of that same package version, whichever URL spelling was used. So fetching both forms through all three URLs above should count as 6 downloads.
+
+    The spellings that already work must keep working, and the other npm registry operations, such as publishing and reading package metadata, should behave as they do now. Publishing a version that already exists should still return 409, and asking for the metadata of an unknown package should still return 404.
+  key:
+    files:
+    - modules/web/router_path.go
+    - routers/api/packages/api.go
+    - routers/api/packages/npm/npm.go
+  setup:
+    apply_tests_from: cc95f141f82f0c5c0f22d6eb3f169f643fe7c822
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPackageNpm)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestPackageNpm/AddTag
+    - TestPackageNpm/Delete
+    - TestPackageNpm/Delete/Full
+    - TestPackageNpm/Delete/Version
+    - TestPackageNpm/DeleteTag
+    - TestPackageNpm/Deprecate
+    - TestPackageNpm/Download
+    - TestPackageNpm/ListTags
+    - TestPackageNpm/PackageMetadata
+    - TestPackageNpm/PackageMetadataDistTags
+    - TestPackageNpm/PackageVersionMetadata
+    - TestPackageNpm/Search
+    - TestPackageNpm/Upload
+    - TestPackageNpm/UploadExists
+    - TestPackageNpm/UploadHasShrinkwrapClaim
+    - TestPackageNpm/WebViewReadmeRepoLinks
+  notes: 'fix: npm route (#39488) | fix cc95f141f8 (2026-09-30) | packages'
+- id: gitea-bf-39793
+  type: bugfix
+  repo: gitea
+  prompt: |
+    The CRAN registry's package index lists whichever version of a package was uploaded last, not the highest version.
+
+    I uploaded the source package `withr` 3.0.2 with `PUT /api/packages/myorg/cran/src`, and `GET /api/packages/myorg/cran/src/contrib/PACKAGES` showed `Version: 3.0.2`. Then I uploaded the older 2.5.2 the same way. The upload was accepted (201), but now `PACKAGES` and `PACKAGES.gz` only show `Version: 2.5.2`, and 3.0.2 is gone from the index. Both versions are still visible in the web UI. R clients read this index, so they now see the old version as the current one.
+
+    The index should list the highest version of each package, whatever order the versions were uploaded in. After uploading 3.0.2 and then 2.5.2, it should still contain `Version: 3.0.2`.
+
+    This should hold for both kinds of index:
+
+    - the source index, `/api/packages/myorg/cran/src/contrib/PACKAGES`
+    - the binary indexes, for example `/api/packages/myorg/cran/bin/windows/contrib/4.2/PACKAGES`
+
+    The binary index should also stay correct when the older upload is source only. If 3.0.2 exists as both a source package and a Windows binary for R 4.2, and I then upload only the source of 2.5.2, the Windows 4.2 index should still return 200 and list `Version: 3.0.2`, and so should the source index.
+
+    Seen on Gitea 1.23.6.
+  key:
+    files:
+    - models/packages/cran/search.go
+    - modules/base/natural_sort.go
+    - modules/packages/cran/metadata.go
+  setup:
+    apply_tests_from: efb0b34395516e8ac6e068d471b8f4d595e0f7d0
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPackageCran)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestPackageCran/Binary
+    - TestPackageCran/Binary/Download
+    - TestPackageCran/Binary/Enumerate
+    - TestPackageCran/Binary/Upload
+    - TestPackageCran/EnumerateAfterOlderUpload
+    - TestPackageCran/Source
+    - TestPackageCran/Source/Download
+    - TestPackageCran/Source/DownloadArchived
+    - TestPackageCran/Source/Enumerate
+    - TestPackageCran/Source/Upload
+  notes: 'fix(packages): list highest CRAN version in PACKAGES index (#39793) | fix efb0b34395 (2026-10-17)
+    | packages'
+- id: gitea-bf-40016
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Project boards show pull requests from private repositories to people who have no access to those repositories.
+
+    I have a public repository `acme/website` with a project board, and issue #5 is a card on it. In a private repository, `acme/internal`, someone opened pull request #8 and mentioned `acme/website#5` in it. When I open the board at `/acme/website/projects/1` without being signed in, the card for issue #5 lists that pull request: its title, number and state are visible, together with a link to `/acme/internal/pulls/8`. Any signed-in user who can view the board but cannot read the private repository would see the same thing. Organization project boards have the same problem.
+
+    The issue page itself gets this right: references from repositories the viewer can't read are not shown there.
+
+    I expect the board cards to follow the same rule. A linked pull request should only be listed on a card if the person viewing the board is allowed to read pull requests in the repository that pull request belongs to. Otherwise nothing about it should appear in the page, including the link. This should apply to both repository boards and organization boards, for anonymous visitors as well as signed-in users.
+
+    The rest should stay as it is. The board must still open normally (200) for anonymous visitors, with the issue card still on it, only without the private pull request. A signed-in user who can read pull requests in `acme/internal` should still see the pull request on the card, with its link to `/acme/internal/pulls/8`.
+  key:
+    files:
+    - routers/web/org/projects.go
+    - routers/web/repo/projects.go
+    - services/projects/issue.go
+  setup:
+    apply_tests_from: 36ea65a1dfd90096650fe6fbd09ed26b0118fd1e
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestProjects)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestProjects/LoadIssuesAssigneesForProject
+    - TestProjects/PrivateLinkedPullRequest
+  notes: 'fix(projects): hide linked pull requests the viewer cannot read (#40016) | fix 36ea65a1df (2026-10-31)
+    | projects'
+- id: gitea-bf-40299
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Searching for a keyword on a repository's issue list while a project filter is active gives wrong results when Gitea uses the bleve, elasticsearch or meilisearch issue indexer. The search goes by the projects an issue had some time ago, not the ones it has now.
+
+    For example, in `acme/webapp` I have an open issue "Login page broken", and searching for `login` without a project filter finds it. The project filter goes wrong in these cases:
+
+    - I add the issue to the project "Roadmap" from the issue sidebar (`POST /acme/webapp/issues/projects?issue_ids=<issue id>` with `id=<project id>`). Searching for `login` with the project filter set to "Roadmap" does not find it.
+    - I take the issue out of its project (same request with an empty `id`). Searching for `login` with "No project" does not find it, and it still shows up when I filter by the old project.
+    - I delete the whole project from its page (`POST /acme/webapp/projects/<project id>/delete`). The issues that were in it are still not found by a `login` search with "No project".
+
+    The requests themselves succeed with 200, and the issue page shows the right projects. Only the keyword search is out of date, and waiting does not help.
+
+    I expect a keyword search with a project filter to follow each of these changes by itself within a few seconds, without editing the issue or rebuilding the index. After adding, the issue is found under that project. After removing it, or after deleting the project, it is found under "No project" and no longer under the old project.
+  key:
+    files:
+    - routers/api/v1/shared/project.go
+    - routers/web/org/projects.go
+    - routers/web/repo/projects.go
+    - services/indexer/notify.go
+    - services/projects/project.go
+  setup:
+    apply_tests_from: d5ce1cad7fee5445e5fd40de97af27f7684af802
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestUpdateIssueProject)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestUpdateIssueProject/AssignOnCreationNeedsWriter
+    - TestUpdateIssueProject/SearchFollowsProjectChanges
+  notes: 'fix(indexer): reindex issues when their projects change (#40299) | fix d5ce1cad7f (2026-11-10)
+    | projects'
+- id: gitea-bf-40215
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Removing a label from a pull request starts the wrong Actions workflows. I'm on Gitea 1.23.7, and it can also be reproduced on the demo site.
+
+    I have a workflow in my repository that should only run when a label is added to a pull request:
+
+    ```yaml
+    on:
+      pull_request:
+        types: [labeled]
+    ```
+
+    I opened a pull request and added the label `needs-review`. The workflow started, which is correct. Then I removed `needs-review` from the pull request, without adding any other label, and the same workflow started again.
+
+    A workflow with `types: [unlabeled]` has the opposite problem: it does not start when I remove a label from the pull request.
+
+    What I expect for `on: pull_request` workflows:
+
+    - When a label is only removed from a pull request, workflows with `types: [labeled]` must not start, and workflows with `types: [unlabeled]` should start.
+    - When a label is added to a pull request, workflows with `types: [labeled]` must still start, as they do today. Workflows with `types: [unlabeled]` should not start if no label was removed.
+
+    In short, whether `labeled` or `unlabeled` applies should depend on whether labels were actually added or removed, the same way it already works for `on: issues` workflows.
+  key:
+    files:
+    - models/issues/issue_label.go
+    - modules/actions/workflows.go
+    - services/actions/notifier.go
+    - services/issue/label.go
+  setup:
+    apply_tests_from: 58279e39fda8c12b8c3f4664770b3577e07bbc48
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestDetectMatched)$" ./modules/actions
+    timeout_s: 1200
+    must_pass:
+    - TestDetectMatched/HookEventCreate(create)_matches_GithubEventCreate(create)
+    - TestDetectMatched/HookEventIssues(issues)_`milestoned`_action_matches_GithubEventIssues(issues)
+    - TestDetectMatched/HookEventIssues(issues)_`opened`_action_matches_GithubEventIssues(issues)
+    - TestDetectMatched/HookEventPackage(package)_`created`_action_doesn't_match_GithubEventRegistryPackage(registry_package)_with_`updated`_activity_type
+    - TestDetectMatched/HookEventPullRequest(pull_request)_`closed`_action_doesn't_match_GithubEventPullRequest(pull_request)_with_branches
+    - TestDetectMatched/HookEventPullRequest(pull_request)_`closed`_action_doesn't_match_GithubEventPullRequest(pull_request)_with_no_activity_type
+    - TestDetectMatched/HookEventPullRequest(pull_request)_`label_updated`_action_doesn't_match_GithubEventPullRequest(pull_request)_with_no_activity_type
+    - TestDetectMatched/HookEventPullRequest(pull_request)_`label_updated`_action_matches_GithubEventPullRequest(pull_request)_with_`label`_activity_type
+    - TestDetectMatched/HookEventPullRequestLabel(pull_request_label)_label_removal_doesn't_match_GithubEventPullRequest(pull_request)_with_`labeled`_activity_type
+    - TestDetectMatched/HookEventPullRequestReviewComment(pull_request_review_comment)_matches_GithubEventPullRequestReviewComment(pull_request_review_comment)
+    - TestDetectMatched/HookEventPullRequestReviewRejected(pull_request_review_rejected)_doesn't_match_GithubEventPullRequestReview(pull_request_review)_with_`dismissed`_activity_type_(we_don't_support_`dismissed`_at_present)
+    - TestDetectMatched/HookEventPullRequestSync(pull_request_sync)_matches_GithubEventPullRequest(pull_request)
+    - TestDetectMatched/HookEventRelease(release)_`published`_action_matches_GithubEventRelease(release)_with_`published`_activity_type
+    - TestDetectMatched/HookEventRelease(release)_doesn't_match_an_invalid_activity_type_pattern
+    - TestDetectMatched/HookEventSchedule(schedule)_matches_GithubEventSchedule(schedule)
+    - TestDetectMatched/HookEventWiki(wiki)_matches_GithubEventGollum(gollum)
+    - TestDetectMatched/push_branch_filter_excludes_->_filtered_out
+    - TestDetectMatched/push_to_tag_matches_workflow_with_paths_condition_(should_skip_paths_check)
+  notes: 'fix(actions): match pull_request unlabeled on label removal (#40215) | fix 58279e39fd (2026-11-04)
+    | actions'
+- id: gitea-bf-39674
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I run a Gitea instance whose SSH server is on the default port 22, and I set `GO_GET_CLONE_URL_PROTOCOL = ssh` in the `[repository]` section so that `go get` fetches our modules over SSH. `USE_COMPAT_SSH_URI` is not enabled. With this setup `go get` fails for every module on the server.
+
+    Requesting `https://git.example.com/acme/tools?go-get=1` returns a page with this tag:
+
+    `<meta name="go-import" content="git.example.com/acme/tools git git@git.example.com:acme/tools.git">`
+
+    Go does not accept the scp-style address `git@host:owner/repo.git` there, because it has no URL scheme.
+
+    With the ssh protocol selected, the go-import tag should always contain a full `ssh://` URL, whatever the SSH port is and without having to turn on `USE_COMPAT_SSH_URI`. On port 22 the port should be left out of the URL, so I expect:
+
+    `<meta name="go-import" content="git.example.com/acme/tools git ssh://git@git.example.com/acme/tools.git">`
+
+    On a non-default port the output is already correct and should stay as it is, with the port included, e.g. `ssh://git@git.example.com:2222/acme/tools.git`. The rest of the go-get page (the go-source tag and the `go get` line in the body) is fine and should not change. The page should also keep answering with status 200 for a repository path that doesn't exist, with the clone URL built the same way from the owner and repository name in the request.
+  key:
+    files:
+    - models/repo/repo.go
+    - modules/setting/repository.go
+    - routers/web/goget.go
+    - services/context/repo.go
+  setup:
+    apply_tests_from: a0b9ce05c4d324db85a49e255bb1457c36d84fee
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestGoGetForSSH)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestGoGetForSSH
+  notes: 'fix: go get fails with GO_GET_CLONE_URL_PROTOCOL=ssh on the default SSH port (#39674) | fix
+    a0b9ce05c4 (2026-10-08) | go get'
+- id: gitea-bf-40282
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Editing a webhook through the API wipes settings I did not send. I have a repo webhook that is active, triggers only on issue events, has the branch filter `main`, and sends the authorization header `Bearer abc123`. I wanted to disable it for a while, so I sent:
+
+    `PATCH /api/v1/repos/acme/website/hooks/12` with body `{"active": false}`
+
+    The hook was disabled, but it had also been switched to push events only, and its branch filter and authorization header were gone. There was no error or warning, so I only noticed after turning the hook back on.
+
+    An edit request should only change what it contains:
+
+    - If `events` is missing or is an empty list (`[]`), the hook keeps its current events. In my case it should still trigger on issues and must not start triggering on push.
+    - If `branch_filter` is missing, the current filter stays.
+    - If `authorization_header` is missing, the current header stays. This also applies when the request includes `config` with the same `url` the hook already has.
+    - Sending an empty string for `branch_filter` or `authorization_header` should still clear that setting.
+
+    One thing should stay as it is today: if the edit changes `config.url` to a different URL and does not include an `authorization_header`, the stored header must be cleared, so the old secret is not sent to the new address. For example, `{"config": {"url": "https://other.example.net/hook"}}` should leave the hook without an authorization header.
+  key:
+    files:
+    - modules/structs/hook.go
+    - routers/api/v1/utils/hook.go
+  setup:
+    apply_tests_from: db23b5a19253667ea55136bfe049e0171ca3263b
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestEditHook)$" ./routers/api/v1/utils
+    timeout_s: 1200
+    must_pass:
+    - TestEditHook/KeepsOmittedFields
+    - TestEditHook/NewURLClearsAuthorizationHeader
+  notes: 'fix(api): keep webhook settings that are omitted in an edit request (#40282) | fix db23b5a192
+    (2026-11-10) | webhooks'
+- id: gitea-bf-40506
+  type: bugfix
+  repo: gitea
+  prompt: |
+    When I write several links or references in the same line of a comment or Markdown file, one that Gitea leaves alone often stops the later ones from being rendered. A trailing ellipsis also stops URLs from being linked. Assume Gitea runs at `http://localhost:3000`:
+
+    - Issue/PR URLs: in `https://git.example.org/a/b/pulls/6 and http://localhost:3000/me/app/issues/4`, the local URL is not shortened to `#4` (inside `me/app`). The external URL should not become an issue reference.
+    - Code previews: if a line has a code URL with a line range (`.../src/commit/<sha>/file.md#L1-L2`) from another host, or a local one whose preview can't be loaded, a valid local one after them gets no preview. The first two should stay ordinary links, in place, and the valid one should show its preview.
+    - Emails: in `git@git.example.org:team/app.git help@example.org`, the address is not turned into a `mailto:` link. The SSH remote should stay plain text.
+    - Short links: in `[[name=bad|link=javascript:x]] and [[name=good|link=./page]]`, the second is not linked. The first must stay as literal text.
+    - Plain URLs: if the text ends in `...` or `…`, none of its URLs are linked, e.g. `See https://example.org for more...`.
+
+    For plain URLs, only one in the last word of text ending in an ellipsis should count as cut off and stay plain text. So `https://example.org... and http://10…` should link `https://example.org`, with the `...` after it outside the link, and leave `http://10…` as plain text. A lone `http://10.…` should also stay unlinked, as now.
+  key:
+    files:
+    - modules/markup/html_codepreview.go
+    - modules/markup/html_email.go
+    - modules/markup/html_issue.go
+    - modules/markup/html_link.go
+  setup:
+    apply_tests_from: c6bdd3efd644fc061e4327f01432cfec2b5e069d
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestRenderCodePreview|TestRender_FullIssueURLs|TestRender_email|TestRender_links|TestShortLinkProcessor)$"
+      ./modules/markup
+    timeout_s: 1200
+    must_pass:
+    - TestRenderCodePreview
+    - TestRender_FullIssueURLs
+    - TestRender_email
+    - TestRender_links
+    - TestRender_links/LinkEllipsis
+    - TestShortLinkProcessor
+  notes: 'fix(markup): continue scanning text nodes after skipped matches (#40506) | fix c6bdd3efd6 (2026-11-27)
+    | markup'
+- id: gitea-bf-39885
+  type: bugfix
+  repo: gitea
+  prompt: |
+    On our Gitea instance I gave a team access to only the Issues unit of a private repository, with no access to Pull Requests. A member of that team can still read pull request data through the API by using the pull request's number in the issue endpoints.
+
+    For example, in `acme/webapp`, #12 is an issue and #15 is a pull request. With that member's token:
+
+    `GET /api/v1/repos/acme/webapp/issues/15/timeline`
+
+    returns 200 and the pull request's whole conversation. The same happens with:
+
+    - `GET /api/v1/repos/acme/webapp/issues/15/labels`
+    - `GET /api/v1/repos/acme/webapp/issues/15/subscriptions`
+    - `GET /api/v1/repos/acme/webapp/issues/15/assets`
+
+    The pull request's tracked times can be read this way too, and the member can even subscribe to it. By contrast, `GET .../issues/15`, `GET .../issues/15/comments` and `GET .../issues/15/reactions` correctly return 404 for the same user.
+
+    It also happens on a public repository where anonymous access is allowed for issues but not for pull requests, and in the other direction: someone who can read pull requests but not issues can get an issue's data from these endpoints.
+
+    All of these endpoints should return 404 when the number belongs to a pull request and the caller can't read pull requests, or belongs to an issue and the caller can't read issues. Callers who can read that kind of item must still get 200 as today, so the Issues-only member should keep getting the timeline, labels, subscribers and attachments of issue #12.
+  key:
+    files:
+    - routers/api/v1/repo/issue.go
+    - routers/api/v1/repo/issue_assignee.go
+    - routers/api/v1/repo/issue_attachment.go
+    - routers/api/v1/repo/issue_comment.go
+    - routers/api/v1/repo/issue_dependency.go
+    - routers/api/v1/repo/issue_label.go
+    - routers/api/v1/repo/issue_lock.go
+    - routers/api/v1/repo/issue_pin.go
+    - routers/api/v1/repo/issue_stopwatch.go
+    - routers/api/v1/repo/issue_subscription.go
+    - routers/api/v1/repo/issue_tracked_time.go
+  setup:
+    apply_tests_from: d4ecd5eadf854f3ef0002db0d20e1c0082b2e3b7
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestIssueReadEndpointsRequireUnitPermission)$" ./routers/api/v1/repo
+    timeout_s: 1200
+    must_pass:
+    - TestIssueReadEndpointsRequireUnitPermission/attachments
+    - TestIssueReadEndpointsRequireUnitPermission/labels
+    - TestIssueReadEndpointsRequireUnitPermission/subscribers
+    - TestIssueReadEndpointsRequireUnitPermission/timeline
+  notes: 'fix(api): check unit read permission in issue sub-resource endpoints (#39885) | fix d4ecd5eadf
+    (2026-10-22) | issues'
+- id: gitea-bf-39564
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Since upgrading to Gitea 28.0.0, our Actions workflows can no longer push to a protected branch with their automatic Actions token.
+
+    The branch `probe` has a protection rule with push enabled, no push allowlist and no other restrictions. The workflow has `permissions: contents: write`, checks out the branch, makes a commit and runs `git push origin HEAD:probe`. The push is refused:
+
+    ```
+    remote: error: Not allowed to push to protected branch probe
+     ! [remote rejected] HEAD -> probe (pre-receive hook declined)
+    ```
+
+    A personal access token with the same write access can still push to that branch.
+
+    What I expect for a push made with an Actions token that has write access to the repository's code:
+
+    - Push enabled, no push allowlist: a normal push is accepted.
+    - Push and force push both enabled, no allowlist for either: a force push (rewriting the branch history) is accepted too. Right now this is also refused.
+
+    The allowlists must keep working as they do today. The Actions token's write permission must not bypass them:
+
+    - Push enabled with the push allowlist turned on, and Actions not covered by it: a normal push is still refused with a "Not allowed to push to protected branch ..." message.
+    - Push and force push enabled with the force push allowlist turned on, and Actions not covered by it: a force push is still refused with a "Not allowed to ..." message, even though normal pushes have no allowlist.
+  key:
+    files:
+    - models/git/protected_branch.go
+    - routers/private/hook_pre_receive.go
+    - services/context/repo.go
+    - services/convert/convert.go
+    - services/pull/update.go
+    - services/repository/branch.go
+    - services/repository/files/patch.go
+    - services/repository/files/update.go
+  setup:
+    apply_tests_from: 7641fc3a8c908e9399b40c2927c58b4b5d95707e
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPreReceiveActionsProtectedBranch)$" ./routers/private
+    timeout_s: 1200
+    must_pass:
+    - TestPreReceiveActionsProtectedBranch/force_push
+    - TestPreReceiveActionsProtectedBranch/force_push_allowlist
+    - TestPreReceiveActionsProtectedBranch/push
+    - TestPreReceiveActionsProtectedBranch/push_allowlist
+  notes: 'fix(actions): restore pushes to protected branches (#39564) | fix 7641fc3a8c (2026-10-03) |
+    actions'
+- id: gitea-bf-40306
+  type: bugfix
+  repo: gitea
+  prompt: |
+    When I delete a package version from the web UI, the admin panel or the general API, the Debian, Alpine, RPM and Arch repository indexes are not updated. Clients keep seeing the deleted version until something else refreshes the index.
+
+    For example, I have `mytool` 1.0 and 1.1 in a Debian repository and call `DELETE /api/v1/packages/acme/debian/mytool/1.0`. It returns 204 and the version is gone from the package list in Gitea, but `GET /api/packages/acme/debian/dists/stable/main/binary-amd64/Packages` still contains `Version: 1.0`. Right after the delete, that file should return 200, list 1.1 and no longer list 1.0. Deleting through the registry's own URLs (`DELETE /api/packages/acme/debian/pool/...`) does update the index, and that should stay as it is.
+
+    RPM has a second problem with groups. I uploaded the same RPM to groups `prod` and `staging`, then deleted it from `prod` only, with `DELETE /api/packages/acme/rpm/prod/package/mytool/1.0-1/x86_64` (204). `prod/repodata/repomd.xml` then correctly returns 404, but `staging/repodata/repomd.xml` also returns 404, although the RPM in `staging` still exists. Emptying one group must not affect the metadata of the owner's other groups: `staging/repodata/repomd.xml` should still return 200.
+
+    If I then remove the whole version with `DELETE /api/v1/packages/acme/rpm/mytool/1.0-1` (204), `staging` has no packages left either, so its `repodata/repomd.xml` should return 404 from then on.
+  key:
+    files:
+    - services/packages/alpine/spec.go
+    - services/packages/arch/spec.go
+    - services/packages/conan/spec.go
+    - services/packages/conda/spec.go
+    - services/packages/debian/spec.go
+    - services/packages/nuget/spec.go
+    - services/packages/packages.go
+    - services/packages/rpm/repository.go
+    - services/packages/rpm/spec.go
+    - services/packages/spec.go
+    - services/packages/terraform/spec.go
+    - services/packages/vagrant/spec.go
+  setup:
+    apply_tests_from: 1fcb6b4cd646a8827fcb240cad931c4ee275a84e
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPackageDebian|TestPackageRpm)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestPackageDebian/Cleanup
+    - TestPackageDebian/Delete
+    - TestPackageDebian/RepositoryKey
+    - TestPackageDebian/[Distribution:gitea]
+    - TestPackageDebian/[Distribution:gitea]/Release
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:all]
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:all]/Download
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:all]/Packages
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:all]/Upload
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:amd64]
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:amd64]/Download
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:amd64]/Packages
+    - TestPackageDebian/[Distribution:gitea]/[Component:main,Architecture:amd64]/Upload
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:all]
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:all]/Download
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:all]/Packages
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:all]/Upload
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:amd64]
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:amd64]/Download
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:amd64]/Packages
+    - TestPackageDebian/[Distribution:gitea]/[Component:stable,Architecture:amd64]/Upload
+    - TestPackageDebian/[Distribution:test]
+    - TestPackageDebian/[Distribution:test]/Release
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:all]
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:all]/Download
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:all]/Packages
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:all]/Upload
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:amd64]
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:amd64]/Download
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:amd64]/Packages
+    - TestPackageDebian/[Distribution:test]/[Component:main,Architecture:amd64]/Upload
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:all]
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:all]/Download
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:all]/Packages
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:all]/Upload
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:amd64]
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:amd64]/Download
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:amd64]/Packages
+    - TestPackageDebian/[Distribution:test]/[Component:stable,Architecture:amd64]/Upload
+    - TestPackageRpm/DeleteKeepsOtherGroups
+    - TestPackageRpm/[Group:]
+    - TestPackageRpm/[Group:]/Delete
+    - TestPackageRpm/[Group:]/Download
+    - TestPackageRpm/[Group:]/Errata
+    - TestPackageRpm/[Group:]/Errata/Idempotency
+    - TestPackageRpm/[Group:]/Errata/InvalidJSON
+    - TestPackageRpm/[Group:]/Errata/MergeAdvisories
+    - TestPackageRpm/[Group:]/Errata/NewCollection
+    - TestPackageRpm/[Group:]/Errata/NullElementsInJSON
+    - TestPackageRpm/[Group:]/Errata/PackageNotFound
+    - TestPackageRpm/[Group:]/Errata/Success
+    - TestPackageRpm/[Group:]/NoArch
+    - TestPackageRpm/[Group:]/Repository
+    - TestPackageRpm/[Group:]/Repository/filelists.xml.gz
+    - TestPackageRpm/[Group:]/Repository/other.xml.gz
+    - TestPackageRpm/[Group:]/Repository/primary.xml.gz
+    - TestPackageRpm/[Group:]/Repository/repomd.xml
+    - TestPackageRpm/[Group:]/Repository/repomd.xml.asc
+    - TestPackageRpm/[Group:]/RepositoryConfig
+    - TestPackageRpm/[Group:]/RepositoryKey
+    - TestPackageRpm/[Group:]/Upload
+    - TestPackageRpm/[Group:]/UploadSign
+    - TestPackageRpm/[Group:el9/stable]
+    - TestPackageRpm/[Group:el9/stable]/Delete
+    - TestPackageRpm/[Group:el9/stable]/Download
+    - TestPackageRpm/[Group:el9/stable]/Errata
+    - TestPackageRpm/[Group:el9/stable]/Errata/Idempotency
+    - TestPackageRpm/[Group:el9/stable]/Errata/InvalidJSON
+    - TestPackageRpm/[Group:el9/stable]/Errata/MergeAdvisories
+    - TestPackageRpm/[Group:el9/stable]/Errata/NewCollection
+    - TestPackageRpm/[Group:el9/stable]/Errata/NullElementsInJSON
+    - TestPackageRpm/[Group:el9/stable]/Errata/PackageNotFound
+    - TestPackageRpm/[Group:el9/stable]/Errata/Success
+    - TestPackageRpm/[Group:el9/stable]/NoArch
+    - TestPackageRpm/[Group:el9/stable]/Repository
+    - TestPackageRpm/[Group:el9/stable]/Repository/filelists.xml.gz
+    - TestPackageRpm/[Group:el9/stable]/Repository/other.xml.gz
+    - TestPackageRpm/[Group:el9/stable]/Repository/primary.xml.gz
+    - TestPackageRpm/[Group:el9/stable]/Repository/repomd.xml
+    - TestPackageRpm/[Group:el9/stable]/Repository/repomd.xml.asc
+    - TestPackageRpm/[Group:el9/stable]/RepositoryConfig
+    - TestPackageRpm/[Group:el9/stable]/RepositoryKey
+    - TestPackageRpm/[Group:el9/stable]/Upload
+    - TestPackageRpm/[Group:el9/stable]/UploadSign
+    - TestPackageRpm/[Group:el9]
+    - TestPackageRpm/[Group:el9]/Delete
+    - TestPackageRpm/[Group:el9]/Download
+    - TestPackageRpm/[Group:el9]/Errata
+    - TestPackageRpm/[Group:el9]/Errata/Idempotency
+    - TestPackageRpm/[Group:el9]/Errata/InvalidJSON
+    - TestPackageRpm/[Group:el9]/Errata/MergeAdvisories
+    - TestPackageRpm/[Group:el9]/Errata/NewCollection
+    - TestPackageRpm/[Group:el9]/Errata/NullElementsInJSON
+    - TestPackageRpm/[Group:el9]/Errata/PackageNotFound
+    - TestPackageRpm/[Group:el9]/Errata/Success
+    - TestPackageRpm/[Group:el9]/NoArch
+    - TestPackageRpm/[Group:el9]/Repository
+    - TestPackageRpm/[Group:el9]/Repository/filelists.xml.gz
+    - TestPackageRpm/[Group:el9]/Repository/other.xml.gz
+    - TestPackageRpm/[Group:el9]/Repository/primary.xml.gz
+    - TestPackageRpm/[Group:el9]/Repository/repomd.xml
+    - TestPackageRpm/[Group:el9]/Repository/repomd.xml.asc
+    - TestPackageRpm/[Group:el9]/RepositoryConfig
+    - TestPackageRpm/[Group:el9]/RepositoryKey
+    - TestPackageRpm/[Group:el9]/Upload
+    - TestPackageRpm/[Group:el9]/UploadSign
+  notes: 'fix(packages): rebuild repository index after removing a package (#40306) | fix 1fcb6b4cd6 (2026-11-10)
+    | packages'
+- id: gitea-bf-40278
+  type: bugfix
+  repo: gitea
+  prompt: |
+    On my dashboard's pull requests page I opened the assignee filter, typed a username that doesn't exist on our instance, and selected it. I expected an empty list. Instead, I got all the pull requests that have no assignee at all, as if I had asked for unassigned ones.
+
+    The same thing can be seen by opening the URL directly, for example:
+
+    `/pulls?assignee=no-such-person`
+
+    The dashboard issue list (`/issues?assignee=no-such-person`) has the same problem.
+
+    This is misleading: a typo in the name gives a list of results that looks valid but has nothing to do with the name I entered.
+
+    What should happen on the dashboard issue and pull request lists:
+
+    - Filtering by an assignee name that doesn't exist shows no items. The page still loads normally (HTTP 200) with an empty list, not an error or a 404.
+    - Filtering by a poster name that doesn't exist, for example `/pulls?poster=no-such-person`, does the same: a normal page (HTTP 200) with an empty list. An unknown poster must not be treated as "no filter" or match unrelated items.
+    - With no poster or assignee filter, the lists stay as they are now. Opening `/pulls` without any parameters still shows the usual open pull requests, including the unassigned ones.
+    - Explicitly choosing the "no assignee" filter should still list unassigned items. Only unknown names should stop matching them.
+
+    Seen on Gitea 28.3.0.
+  key:
+    files:
+    - models/issues/issue_search.go
+    - modules/indexer/issues/bleve/bleve.go
+    - modules/indexer/issues/elasticsearch/elasticsearch.go
+    - modules/indexer/issues/internal/model.go
+    - modules/indexer/issues/meilisearch/meilisearch.go
+    - routers/web/repo/issue_list.go
+    - routers/web/shared/user/helper.go
+    - routers/web/user/home.go
+  setup:
+    apply_tests_from: e2f451ae119b624756143df8bd6be6da5858d323
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestPulls)$" ./routers/web/user
+    timeout_s: 1200
+    must_pass:
+    - TestPulls
+  notes: 'fix(issues): match no issue when filtering by a non-existent assignee (#40278) | fix e2f451ae11
+    (2026-11-14) | issues'
+- id: gitea-bf-40047
+  type: bugfix
+  repo: gitea
+  prompt: |
+    In our organization one team has per-unit permissions on a repository: write access to pull requests, but only read access to issues. Members of that team can still close and lock ordinary issues, which they should not be able to do.
+
+    Closing: from the list page, the web UI's batch action posts to `/acme/widgets/issues/status` with `action=close` and `issue_ids=<comma-separated ids>`. When a team member sends the id of a plain issue together with the id of a pull request, the request succeeds and both get closed.
+
+    Locking: the same member can post to `/acme/widgets/issues/1/lock` with a reason such as `Spam`, where #1 is a plain issue, and the conversation is locked.
+
+    Write access to pull requests should not count as write access to issues. The permission has to match each item being changed: issue write for issues, pull request write for pull requests.
+
+    Expected for this team member:
+
+    - A batch close whose ids include any item they cannot write to returns 404, and nothing in the batch is changed. With one issue and one pull request in the list, both stay open, including the pull request they could have closed on its own.
+    - A batch close with only the pull request id still returns 200 and closes it.
+    - Locking the plain issue returns 404 and it stays unlocked.
+    - Locking a pull request (e.g. `/acme/widgets/issues/2/lock`, where #2 is a pull request) still returns 200 and locks it.
+
+    The other batch actions on selected issues and pull requests should follow the same per-item rule.
+  key:
+    files:
+    - routers/web/repo/issue.go
+    - routers/web/repo/issue_label.go
+    - routers/web/repo/issue_list.go
+    - routers/web/repo/issue_lock.go
+    - routers/web/repo/projects.go
+    - routers/web/repo/pull_review.go
+    - routers/web/web.go
+  setup:
+    apply_tests_from: 467963f0dd21e0d654d08238bf18a871017e1573
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestIssueActionsRequireItemUnitWrite)$" ./routers/web/repo
+    timeout_s: 1200
+    must_pass:
+    - TestIssueActionsRequireItemUnitWrite
+  notes: 'fix(issues): require per-item write access for batch issue actions (#40047) | fix 467963f0dd
+    (2026-10-30) | issues'
+- id: gitea-bf-38677
+  type: bugfix
+  repo: gitea
+  prompt: |
+    When I create an issue through the API with a due date, Gitea keeps the exact time I sent instead of treating it as a due day.
+
+    For example, I send `POST /api/v1/repos/alice/website/issues` with:
+
+    ```json
+    {"title": "Renew certificate", "due_date": "2026-03-20T12:00:00-10:00"}
+    ```
+
+    The issue is created (201), but the `due_date` in the response is still that same moment, 12:00 at offset -10:00. The issue therefore becomes due partway through a day, at a time that depends on the client's offset.
+
+    Setting a due date in the web UI, or with `POST /api/v1/repos/alice/website/issues/{index}/deadline`, gives a different result: the due date is stored as the end of the chosen day in the server's default UI timezone (`DEFAULT_UI_LOCATION` in the `[time]` section).
+
+    Creating an issue through the API should do the same. It should take the calendar date as written in the request (year, month and day in the offset the client sent, without first converting it to another timezone) and set the due date to 23:59:59 on that date in the server's default UI timezone. The time of day and the offset sent by the client should not otherwise matter.
+
+    For the request above, the `due_date` returned in the 201 response should be the moment 2026-03-20 23:59:59 in the server's default UI timezone. On a server set to UTC, that is `2026-03-20T23:59:59Z`.
+  key:
+    files:
+    - routers/api/v1/repo/issue.go
+    - routers/api/v1/repo/milestone.go
+    - routers/api/v1/repo/pull.go
+    - routers/common/deadline.go
+  setup:
+    apply_tests_from: ab1979bcfb0dd5522931a3425e14a1eda4332872
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIIssue)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIIssue/CreateIssue
+    - TestAPIIssue/CreateIssueParallel
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_0
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_1
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_2
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_3
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_4
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_5
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_6
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_7
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_8
+    - TestAPIIssue/CreateIssueParallel/ParallelCreateIssue_9
+    - TestAPIIssue/EditIssue
+    - TestAPIIssue/IssueAssignees
+    - TestAPIIssue/IssueAssignees/BlockedAssigneeIsAtomic
+    - TestAPIIssue/IssueAssignees/HappyPath
+    - TestAPIIssue/IssueAssignees/MissingIssue
+    - TestAPIIssue/IssueAssignees/NonWriter
+    - TestAPIIssue/IssueAssignees/OrganizationAssignee
+    - TestAPIIssue/IssueAssignees/UnknownAssignee
+    - TestAPIIssue/IssueContentVersion
+    - TestAPIIssue/IssueContentVersion/EditWithCorrectVersion
+    - TestAPIIssue/IssueContentVersion/EditWithWrongVersion
+    - TestAPIIssue/IssueContentVersion/EditWithoutVersion
+    - TestAPIIssue/IssueContentVersion/ResponseIncludesContentVersion
+    - TestAPIIssue/IssueProjects
+    - TestAPIIssue/ListIssues
+    - TestAPIIssue/ListIssuesPublicOnly
+    - TestAPIIssue/SearchIssues
+    - TestAPIIssue/SearchIssuesWithLabels
+  notes: 'fix(api): normalize all API due dates to end of day (#38677) | fix ab1979bcfb (2026-10-03) |
+    issues'
+- id: gitea-bf-40192
+  type: bugfix
+  repo: gitea
+  prompt: |
+    On our Gitea server we have a private repository where one team is granted read access to the Issues unit only, with no access to Pull Requests. Members of that team can still see pull requests in two places.
+
+    The first is the repository's issue search JSON. Logged in as such a member, I requested `GET /acme/widgets/issues/search?type=pulls&state=all` and got 200 with all the pull requests, including their titles and bodies. If I leave `type` out or empty (`GET /acme/widgets/issues/search?state=all`), the result mixes issues and pull requests.
+
+    The second is the milestone page, for example `/acme/widgets/milestone/3`. It lists the pull requests in that milestone to the same member. It also happens the other way round: someone who can read only pull requests sees the issues in the milestone.
+
+    What I expect:
+
+    - Issue search with a `type` the user is not allowed to read should be refused with 403 Forbidden. So `type=pulls` gives 403 for an issues-only reader.
+    - Issue search with no type, or an empty one, should still return 200, but contain only the kinds the user may read. An issues-only reader gets all matching issues and no pull requests.
+    - The milestone page should still open with 200, but list only what the user may read. If a milestone contains only pull requests, an issues-only reader should see an empty list.
+
+    Users who can read both issues and pull requests, such as the repository owner, should keep seeing both on the milestone page as they do now.
+  key:
+    files:
+    - routers/api/v1/repo/issue.go
+    - routers/common/issue_filter.go
+    - routers/web/repo/issue_list.go
+    - routers/web/repo/issue_suggestions.go
+    - routers/web/repo/milestone.go
+    - routers/web/web.go
+  setup:
+    apply_tests_from: e9c5804075b762c586bfeef171f743289a77758d
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestIssueListsRespectUnitReadPermission)$" ./routers/web/repo
+    timeout_s: 1200
+    must_pass:
+    - TestIssueListsRespectUnitReadPermission/MilestoneIssuesAndPulls
+    - TestIssueListsRespectUnitReadPermission/SearchRepoIssuesJSON
+  notes: 'fix(issues): hide unreadable issue types in search and milestone views (#40192) | fix e9c5804075
+    (2026-11-04) | issues'
+- id: gitea-bf-39405
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Code search on our Gitea instance uses the bleve indexer (`REPO_INDEXER_ENABLED = true`, `REPO_INDEXER_TYPE = bleve`). With the default search mode, I can't find a file by its path.
+
+    One repository has `recipes/soup.md` and also `soup.md` in the root. Searching for `soup` finds both, with the root `soup.md` first, which is right and should stay that way. Searching for `recipes/soup` finds nothing. I expect exactly one result, `recipes/soup.md`, and not the root `soup.md`.
+
+    Names with dots and dashes have the same kind of problem. For a file `.my-config/.app-settings`:
+
+    - `.my-config` (the directory name, with its leading dot) finds nothing, but should find the file.
+    - `app-sett` finds nothing, but should find the file. The search text may start at any path segment or at any word inside a name, with or without the leading dot, and may stop partway through a word.
+    - `settings` finds the file and must continue to.
+    - `tings` finds nothing, and that is correct. Text that only matches from the middle of a word should not match.
+
+    Matching on paths should work for the full path from the root as well as for parts that start further down, and for names with `-`, spaces or a leading dot.
+
+    Searching file contents should stay as it is now. For example, with the content `mDNS.port2=12345`, the searches `mdns`, `port`, `port2` and `12345` find the file, and `DNS` does not. Content results and their order should not change either.
+  key:
+    files:
+    - modules/indexer/code/bleve/bleve.go
+    - modules/indexer/code/bleve/token/path/path.go
+    - modules/indexer/code/bleve/token_code.go
+    - modules/indexer/code/bleve/token_path.go
+  setup:
+    apply_tests_from: 72243bead799653dd0ac32138aeb8c7ea069ef8e
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestBleveIndexAndSearch|TestBleveIndexerTokenFilter)$" ./modules/indexer/code/bleve
+      ./modules/indexer/code
+    timeout_s: 1200
+    must_pass:
+    - TestBleveIndexAndSearch/bleve/AVOCADO.MD
+    - TestBleveIndexAndSearch/bleve/Description
+    - TestBleveIndexAndSearch/bleve/Description#01
+    - TestBleveIndexAndSearch/bleve/This_is_not_cheese
+    - TestBleveIndexAndSearch/bleve/avo
+    - TestBleveIndexAndSearch/bleve/avocado.md
+    - TestBleveIndexAndSearch/bleve/console.log
+    - TestBleveIndexAndSearch/bleve/cucumber
+    - TestBleveIndexAndSearch/bleve/dESCRIPTION
+    - TestBleveIndexAndSearch/bleve/ham
+    - TestBleveIndexAndSearch/bleve/log
+    - TestBleveIndexAndSearch/bleve/non-exist
+    - TestBleveIndexAndSearch/bleve/pineaple
+    - TestBleveIndexAndSearch/bleve/potato/ham
+    - TestBleveIndexAndSearch/bleve/repo1
+    - TestBleveIndexAndSearch/bleve/repo1#01
+    - TestBleveIndexerTokenFilter/.sub-dir
+    - TestBleveIndexerTokenFilter/12345
+    - TestBleveIndexerTokenFilter/DNS
+    - TestBleveIndexerTokenFilter/filename
+    - TestBleveIndexerTokenFilter/mdns
+    - TestBleveIndexerTokenFilter/name
+    - TestBleveIndexerTokenFilter/port
+    - TestBleveIndexerTokenFilter/port2
+    - TestBleveIndexerTokenFilter/sub-file
+  notes: 'fix(indexer): index full file paths and real offsets in bleve (#39405) | fix 72243bead7 (2026-09-24)
+    | search'
+- id: gitea-bf-40028
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Repository code search misses text that is in my files and returns files that don't contain it. I see this with Bleve; Elasticsearch also finds no Cyrillic words.
+
+    - With `fooBAR.port=1` in a file, `BAR` finds nothing.
+    - Parts of words in other scripts are missed: `ставщ` for `Поставщик`, or `キスト` for `日本語のテキスト`.
+    - `/me/app/search?q=item3` (with or without `&t=match`) also lists a file containing only `item1`. If `item4` exists only in files excluded from indexing, I get other files instead of an empty result.
+
+    Content search should match literal, case-insensitive substrings in any script, including Hindi and Thai, even for one- or two-character terms.
+
+    Exact mode: the whole query must appear contiguously. `abcdef` must not match `abc bcd cde def`. Such files must not appear in results, language statistics or the total, or take up slots on a page. With two real matches and page size 1, pages 1 and 2 have one result each; page 3 is empty with total 2.
+
+    Words mode: every space-separated word must occur as a substring, in any order. `日本 ภาษา` finds a file containing both and highlights the first match, `日本`.
+
+    Highlights must cover exactly the original text: `iSTANBUL` finds and highlights `İSTANBUL`, and `literal` is highlighted correctly in `<em>literal</em>`.
+
+    Please keep file name search: for `.my-dir/.my-settings`, `my-set` and `settings` match, but `tings` doesn't. Keep relevance order too: full phrase before separate words, `notes.md` before `docs/notes.md` when searching `notes`, and a short file with the word twice before a longer one with it once.
+  key:
+    files:
+    - modules/indexer/code/bleve/bleve.go
+    - modules/indexer/code/bleve/token_code.go
+    - modules/indexer/code/elasticsearch/elasticsearch.go
+    - modules/indexer/code/internal/util.go
+  setup:
+    apply_tests_from: 1ebeade2c111bb48f8af93befc953b73261acd29
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestBleveIndexAndSearch|TestBleveIndexerTokenFilter|TestSearchRepo)$"
+      ./modules/indexer/code/bleve ./modules/indexer/code ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestBleveIndexAndSearch/bleve/AVOCADO.MD
+    - TestBleveIndexAndSearch/bleve/Description
+    - TestBleveIndexAndSearch/bleve/Description#01
+    - TestBleveIndexAndSearch/bleve/This_is_not_cheese
+    - TestBleveIndexAndSearch/bleve/abcdef
+    - TestBleveIndexAndSearch/bleve/avo
+    - TestBleveIndexAndSearch/bleve/avocado.md
+    - TestBleveIndexAndSearch/bleve/console.log
+    - TestBleveIndexAndSearch/bleve/cucumber
+    - TestBleveIndexAndSearch/bleve/dESCRIPTION
+    - TestBleveIndexAndSearch/bleve/ham
+    - TestBleveIndexAndSearch/bleve/iSTANBUL
+    - TestBleveIndexAndSearch/bleve/literal
+    - TestBleveIndexAndSearch/bleve/log
+    - TestBleveIndexAndSearch/bleve/non-exist
+    - TestBleveIndexAndSearch/bleve/pineaple
+    - TestBleveIndexAndSearch/bleve/potato/ham
+    - TestBleveIndexAndSearch/bleve/repo1
+    - TestBleveIndexAndSearch/bleve/repo1#01
+    - TestBleveIndexAndSearch/bleve/ставщ
+    - TestBleveIndexAndSearch/bleve/हिन्दी
+    - TestBleveIndexAndSearch/bleve/テキスト
+    - TestBleveIndexAndSearch/bleve/日本_ภาษา
+    - TestBleveIndexerTokenFilter/.sub-dir
+    - TestBleveIndexerTokenFilter/12345
+    - TestBleveIndexerTokenFilter/DNS
+    - TestBleveIndexerTokenFilter/filename
+    - TestBleveIndexerTokenFilter/mdns
+    - TestBleveIndexerTokenFilter/name
+    - TestBleveIndexerTokenFilter/port
+    - TestBleveIndexerTokenFilter/port2
+    - TestBleveIndexerTokenFilter/sub-file
+    - TestSearchRepo
+  notes: 'fix(indexer): search code as case-insensitive literal substrings (#40028) | fix 1ebeade2c1 (2026-10-28)
+    | search'
+- id: gitea-bf-39990
+  type: bugfix
+  repo: gitea
+  prompt: |
+    The branch protection API drops push and force push options, on both create and edit.
+
+    Create: I POST to `/api/v1/repos/acme/app/branch_protections` with `"rule_name": "release", "enable_force_push": true, "enable_force_push_allowlist": true, "force_push_allowlist_deploy_keys": true` and without `enable_push`. The response is 201, but all three force push options are false. They should all be true, because force push should not depend on push being enabled. If the same request sends `enable_push_whitelist` and `push_whitelist_deploy_keys` as true without `enable_push`, those two should still come back false.
+
+    Edit: a PATCH ignores `enable_push_whitelist`, `push_whitelist_deploy_keys`, `enable_force_push_allowlist` and `force_push_allowlist_deploy_keys` unless I also resend the options they depend on as true. They should apply according to the state the rule has after the edit:
+
+    - With push and force push already on, sending only those four as true should turn all four on.
+    - `{"enable_force_push_allowlist": false}` should turn off the allowlist and its deploy key flag, but leave force push on. `enable_push_whitelist` should work the same way for push.
+    - `{"enable_push": false, "enable_force_push": false}` should make all six options false. Sending the four as true after that should return 200 with everything still false.
+    - With both lists on, sending only the two deploy key flags as false should turn deploy keys off, even if `gitea:deploy-key` is in the username lists of the same request. It should then not appear in the returned usernames, while real users are kept.
+
+    Deploy key flags left out of a PATCH must keep working as now: updating only usernames keeps deploy keys enabled, and adding `gitea:deploy-key` to the usernames enables them.
+  key:
+    files:
+    - modules/structs/repo_branch.go
+    - routers/api/v1/repo/branch.go
+  setup:
+    apply_tests_from: b6c291f87a7d905a0ba701bb9a2550b4129fd309
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIBranchProtectionDeployKeyAllowlists)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIBranchProtectionDeployKeyAllowlists/AddDeployKeysByUsername
+    - TestAPIBranchProtectionDeployKeyAllowlists/ChildFieldsFollowEffectiveParents
+    - TestAPIBranchProtectionDeployKeyAllowlists/CreateWithDeployKeyUsernames
+    - TestAPIBranchProtectionDeployKeyAllowlists/CreateWithLegacyFlags
+    - TestAPIBranchProtectionDeployKeyAllowlists/LegacyFlagsDisableDeployKeys
+    - TestAPIBranchProtectionDeployKeyAllowlists/PreserveDeployKeysWhenUpdatingUsernames
+  notes: 'fix(api): honor branch protection force push and allowlist options on create and edit (#39990)
+    | fix b6c291f87a (2026-11-07) | branch protection'
+- id: gitea-bf-38942
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Our OAuth2 app is registered in Gitea as a confidential client. Users authorized it a while ago with `scope=openid profile`. A new version also needs `email`, so we now send them to:
+
+    `/login/oauth/authorize?response_type=code&client_id=...&redirect_uri=https://app.example.com/callback&state=abc&scope=openid%20profile%20email`
+
+    Gitea never asks the user about the new scope. It redirects straight back with a code, and the resulting token only has the old `openid profile` scope. Trusted apps that skip the consent page behave the same way.
+
+    With a public client the consent page does appear, but after pressing Authorize the user is sent back with `error=server_error&error_description=a grant exists with different scope`. The only way out is to revoke the app by hand in the user settings and authorize again.
+
+    What I expect when the user has already authorized the app:
+
+    - If the requested set of scopes differs from the granted one, the consent page is shown (200), for confidential and trusted apps too.
+    - When the user approves on that page (`/login/oauth/grant`), the existing authorization is updated in place to exactly the requested scope, e.g. `openid profile email`. The browser is then redirected (303) to the redirect URI with a code, not an error.
+    - For confidential and trusted apps, the same scopes in a different order, e.g. `profile openid`, are not a change. The user is redirected immediately (303) with a code, without a consent page.
+    - For those apps, leaving out `scope` or sending it empty reuses the scope already granted and also redirects immediately (303), as it does today.
+  key:
+    files:
+    - models/auth/oauth2.go
+    - routers/web/auth/oauth2_provider.go
+  setup:
+    apply_tests_from: fc686086039b08ba6394b939886d6e4d738d0697
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestOAuth2ScopeChange)$" ./routers/web/auth
+    timeout_s: 1200
+    must_pass:
+    - TestOAuth2ScopeChange
+  notes: 'fix(oauth2): allow users to approve scope changes (#38942) | fix fc68608603 (2026-10-01) | sign-in'
+- id: gitea-bf-40234
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I have an organization `acme` with visibility `limited`, and a public repository `acme/docs` in it. I added a restricted user, `rita`, to the organization and then as a direct collaborator on the repository with read permission:
+
+    PUT /api/v1/repos/acme/docs/collaborators/rita
+    {"permission":"read"}
+
+    This returns 204, but when rita opens the repository she gets a 404, and GET /api/v1/repos/acme/docs/collaborators/rita/permission reports `"permission": "none"` and `"role_name": "none"`. Giving her write works, and so does making the organization public.
+
+    She should get read access: view and clone, but not push.
+
+    After a read collaborator is saved, that user should have an explicit read access record for the repository, even though the repository is public, in both of these situations:
+
+    - the collaborator is a restricted user, whoever owns the repository. This includes a public repository owned by an ordinary user account, not only by an organization.
+    - the repository belongs to an organization (for example a limited one), whoever the collaborator is. This includes normal, non-restricted users.
+
+    Saving the same permission again does not help either. If the user is already listed as a read collaborator but has no read access record, sending the same `{"permission":"read"}` again succeeds and changes nothing. Re-saving an unchanged permission should succeed and also restore the missing read access record, in both situations above, so that existing broken collaborators can be repaired without removing and re-adding them.
+  key:
+    files:
+    - models/perm/access/access.go
+    - services/org/team.go
+    - services/repository/collaboration.go
+    - services/repository/transfer.go
+  setup:
+    apply_tests_from: 288d54951e6acaeebd54b33ba981cf15cbfdebdf
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestRepository_AddCollaborator)$" ./services/repository
+    timeout_s: 1200
+    must_pass:
+    - TestRepository_AddCollaborator
+  notes: 'fix(perm): keep read access for restricted collaborators on public repos (#40234) | fix 288d54951e
+    (2026-11-05) | access'
+- id: gitea-bf-39260
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I archived one of my repositories and found that its topics can still be changed through the API, even though an archived repository is supposed to be read-only and the web UI doesn't let me edit topics there.
+
+    For example, with the repository `alice/old-project` archived, and a token of the owner that has the `write:repository` scope:
+
+    ```
+    curl -X PUT -H "Authorization: token $TOKEN" \
+      https://gitea.example.com/api/v1/repos/alice/old-project/topics/legacy
+    ```
+
+    The request is accepted and the topic is added, as if the repository was not archived. The other two ways to change topics are not blocked either.
+
+    On an archived repository, all three write requests should be refused with HTTP 423 (Locked), even for the owner:
+
+    - `PUT /api/v1/repos/{owner}/{repo}/topics/{topic}` (add one topic)
+    - `DELETE /api/v1/repos/{owner}/{repo}/topics/{topic}` (remove one topic). This should be 423 also when the repository doesn't have that topic, not 404.
+    - `PUT /api/v1/repos/{owner}/{repo}/topics` with a body like `{"topics": ["legacy"]}` (replace the whole list)
+
+    Reading must keep working: `GET /api/v1/repos/{owner}/{repo}/topics` on an archived repository should still return 200 with the topic list. Nothing should change for repositories that are not archived.
+  key:
+    files:
+    - routers/api/v1/api.go
+    - routers/api/v1/repo/topic.go
+  setup:
+    apply_tests_from: 8b6ad49a5f85c10595792e62971f0bf4ea5676d1
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIRepoTopicArchived)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIRepoTopicArchived
+  notes: 'fix(api): enforce mustNotBeArchived on repo topics routes (#39260) | fix 8b6ad49a5f (2026-09-08)
+    | access'
+- id: gitea-bf-39964
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I run a Gitea instance with a public repository, `acme/website`, where I turned off the Code unit in the repository settings, so visitors should not be able to read the code or its commits. Other units, such as issues, are still enabled.
+
+    The repository home page still offers a branch commit feed when a client asks for it through the `Accept` header, and that feed does not respect the missing code access. Without being signed in, I ran:
+
+    ```
+    curl -i -H "Accept: application/rss+xml" https://git.example.com/acme/website
+    curl -i -H "Accept: application/atom+xml" https://git.example.com/acme/website
+    ```
+
+    Both requests return the feed for the default branch, as if the Code unit were still enabled. That exposes commit information to someone who has no read access to the code.
+
+    If the requester cannot read the repository's code, both requests should return 404 Not Found, for the RSS and for the Atom `Accept` header. This applies when the Code unit is disabled for the repository, and equally when the unit is enabled but the requester has no read permission for it.
+
+    The repository activity feed is a different thing and should stay as it is. `https://git.example.com/acme/website.rss` should still return 200 for this public repository even with the Code unit disabled. For people who can read the code, the home page feed requested through the `Accept` header should also keep working as before.
+  key:
+    files:
+    - routers/web/feed/branch.go
+    - routers/web/feed/file.go
+    - routers/web/feed/render.go
+    - routers/web/repo/view_home.go
+  setup:
+    apply_tests_from: 92ad81bb14b08913617cc057a2c0ec2b512dbeaf
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestFeedUser)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestFeedUser/PublicOnlyToken
+    - TestFeedUser/PublicOnlyToken//user2.rss
+    - TestFeedUser/PublicOnlyToken//user2?tab=activity
+    - TestFeedUser/Repo
+    - TestFeedUser/Repo/RSS
+    - TestFeedUser/RepoBranchFeedWithoutCodeAccess
+    - TestFeedUser/RepoContentTokenScopes
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2.atom
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2.rss
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/atom/branch/master
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/releases.atom
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/releases.rss
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/rss/branch/master
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/rss/branch/master/README.md
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/tags.atom
+    - TestFeedUser/RepoContentTokenScopes//user2/repo2/tags.rss
+    - TestFeedUser/RepoTagsWithoutReleasesAccess
+    - TestFeedUser/User
+    - TestFeedUser/User/Atom
+    - TestFeedUser/User/RSS
+  notes: 'fix(feed): require code read access for the repo home branch feed (#39964) | fix 92ad81bb14
+    (2026-10-28) | access'
+- id: gitea-bf-39714
+  type: bugfix
+  repo: gitea
+  prompt: |
+    The releases page of a repository (`/{owner}/{repo}/releases`) does not list releases in the order they were published. It uses the date of the tagged commit instead.
+
+    We maintain an older branch next to our main one. We published 1.25.0 first, and some days later published a patch release, 1.24.7, tagged on a commit from the older branch. That commit is older than the one tagged 1.25.0. On `/acme/widgets/releases`, 1.24.7 shows up below 1.25.0, although it is the release we published most recently. Visitors who look at the top of the list to see what is new miss it.
+
+    I expect published releases to be listed by publication time, newest first, whatever the age of the tagged commit. In the example, 1.24.7 should come before 1.25.0.
+
+    Drafts have no publication time yet. For users who can see them, drafts should appear at the top of the list, above all published releases, even when a published release has a publication time later than the draft's commit date. If there are several drafts, they should be ordered among themselves by commit date, newest first.
+
+    Only the order of the release list should change. The "Latest" badge should be chosen as it is today, so a patch release on an old commit must not take the badge from 1.25.0 just because it is now listed first. The order of the tags page should also stay as it is.
+  key:
+    files:
+    - models/repo/release.go
+    - routers/api/v1/repo/release.go
+    - routers/web/repo/release.go
+  setup:
+    apply_tests_from: 02b5bbacab71c6690c194d12cd6618119d9b5aeb
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestViewReleaseListLogin)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestViewReleaseListLogin
+  notes: 'fix(release): order the release list by publication time (#39714) | fix 02b5bbacab (2026-11-25)
+    | releases'
+- id: gitea-bf-40626
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Updating an authentication source from the command line turns off its "Skip local 2FA" setting, even when I don't mention that setting at all.
+
+    I have an OAuth2 source and enabled the option with:
+
+    `gitea admin auth update-oauth --id 6 --skip-local-2fa`
+
+    The source's edit page in the admin area then shows "Skip local 2FA" as checked. Later I only wanted to rename the source:
+
+    `gitea admin auth update-oauth --id 6 --name example-oidc`
+
+    After that, "Skip local 2FA" is unchecked. The same happens when I change other things, such as the provider, key or secret, without passing the 2FA flag. Users of that source are then subject to local 2FA again, and nothing in the command suggested that would happen.
+
+    `gitea admin auth update-ldap` and `gitea admin auth update-smtp` behave the same way: changing just the name of an LDAP (via Bind DN) source, or the name, host and port of an SMTP source, also clears the setting.
+
+    I expect all of these update commands to leave "Skip local 2FA" as it was when `--skip-local-2fa` is not given, just as other options I leave out keep their current value.
+
+    When the flag is given, it should still be applied: `--skip-local-2fa` or `--skip-local-2fa=true` turns the setting on, and an explicit `--skip-local-2fa=false` turns it off, for example `gitea admin auth update-oauth --id 6 --skip-local-2fa=false`, without changing anything else on the source.
+  key:
+    files:
+    - cmd/admin_auth_ldap.go
+    - cmd/admin_auth_oauth.go
+    - cmd/admin_auth_smtp.go
+  setup:
+    apply_tests_from: e8fa148a29430188effba93dc67d6ac7edcc2192
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestUpdateLdapBindDn|TestUpdateOauth|TestUpdateSMTP)$" ./cmd
+    timeout_s: 1200
+    must_pass:
+    - TestUpdateLdapBindDn
+    - TestUpdateOauth/missing_id
+    - TestUpdateOauth/unset_two-factor_policy
+    - TestUpdateOauth/valid_config
+    - TestUpdateOauth/valid_config_with_options
+    - TestUpdateSMTP/missing_id
+    - TestUpdateSMTP/valid_config
+    - TestUpdateSMTP/valid_config_with_options
+  notes: 'fix(cli): keep the two-factor policy when updating auth sources (#40626) | fix e8fa148a29 (2026-12-13)
+    | sign-in'
+- id: gitea-bf-40049
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Deleting a push mirror through the API leaves its git remote, including the mirror credentials, in the repository on disk.
+
+    I created a push mirror with `POST /api/v1/repos/alice/website/push_mirrors`, passing `remote_username` and `remote_password`, and then removed it with `DELETE /api/v1/repos/alice/website/push_mirrors/remote_mirror_abc123`. The API answered 204 and the mirror was gone from the list. But on the server, `git -C website.git config --get-regexp '^remote\.'` still shows `remote.remote_mirror_abc123.url` with the username and password in the URL. If the repository has a wiki, the same remote also stays in the wiki repository's config. Every create/delete cycle through the API leaves another set of credentials behind. Deleting a mirror from the web settings page does not have this problem.
+
+    After a successful API delete (still 204), the remote should be gone from both the code repository and the wiki repository.
+
+    The API also returns 204 for any mirror name, even one that doesn't exist. Deleting an unknown name, or deleting the same mirror a second time, should return 404, as the API docs say.
+
+    One more case: the remote may already be missing from the code repository, for example because an admin removed it by hand with `git remote rm`, while the mirror still exists in Gitea. Deleting that mirror should still work, both through the API (204) and from the web settings page. The mirror should be removed, and its remote should still be cleaned out of the wiki repository.
+
+    Seen on 28.1.0 with SQLite.
+  key:
+    files:
+    - models/repo/mirror.go
+    - models/repo/pushmirror.go
+    - routers/api/v1/repo/mirror.go
+    - routers/web/repo/setting/setting.go
+    - services/mirror/mirror_push.go
+  setup:
+    apply_tests_from: a4d17117775e8a1a90c48faad607d6b1793b71ba
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestMirrorPush)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestMirrorPush/APIDelete
+    - TestMirrorPush/SettingsUpdate
+  notes: 'fix(api): remove git remote when deleting a push mirror (#40049) | fix a4d1711777 (2026-10-31)
+    | mirrors'
+- id: gitea-bf-40890
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I run a self-hosted Gitea and want to change the subject lines of the emails it sends. Following the mail templates documentation, I extracted the mail templates, put a subject line above the `---` separator in the password reset mail, and restarted:
+
+    ```
+    MyCompany: {{.FallbackSubject}}
+    ---
+    <p>{{.Subject}}</p>
+    ```
+
+    Changes to the body show up, but the subject is ignored and the mail still goes out with the built-in subject. Custom subjects only work for issue and pull request mails. The same happens with other mails, such as the "you were added as a collaborator" one.
+
+    I expect the subject part to work for every type of mail:
+
+    - The custom subject is rendered and used as the subject of the mail. It can use `{{.FallbackSubject}}` (the built-in, translated subject) and the variables that mail's body already has. For example, `Einladung für {{.RepoName}}` in the collaborator mail should give `Einladung für alice/website`.
+    - If the template has no subject, or it is empty, the built-in subject is used as today.
+    - `{{.Subject}}` in the body shows the final subject of that mail: the custom one if set, otherwise the built-in one. With the template above, the body should be `<p>MyCompany: `, the built-in reset password subject, then `</p>`.
+    - Non-ASCII characters stay plain readable text, both in the subject Gitea sets on the mail and in `{{.Subject}}` in the body (`<p>Einladung für alice/website</p>`), not `=?utf-8?q?Einladung_f=C3=BCr...?=`. That encoding should only appear in the raw message as it is sent out.
+
+    Seen on 1.20.5.
+  key:
+    files:
+    - modules/templates/mail.go
+    - routers/web/devtest/mail_preview.go
+    - services/mailer/mail.go
+    - services/mailer/mail_issue_common.go
+    - services/mailer/mail_release.go
+    - services/mailer/mail_repo.go
+    - services/mailer/mail_team_invite.go
+    - services/mailer/mail_user.go
+    - services/mailer/mail_workflow_run.go
+  setup:
+    apply_tests_from: 5cb99b33db74bb4d999d7ab087745204820b4321
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestNonIssueMailSubjects)$" ./services/mailer
+    timeout_s: 1200
+    must_pass:
+    - TestNonIssueMailSubjects/custom
+    - TestNonIssueMailSubjects/fallback
+    - TestNonIssueMailSubjects/non-ascii
+  notes: 'fix(mailer): respect custom subjects in non-issue mail templates (#40890) | fix 5cb99b33db (2026-12-21)
+    | mail'
+- id: gitea-bf-40991
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Our Gitea instance has email notifications turned on. When I add someone as a collaborator on the repository settings page, they get an email telling them they were added. When I add someone through the API, they get no email at all.
+
+    For example, as the owner of `alice/webshop`:
+
+    ```
+    PUT /api/v1/repos/alice/webshop/collaborators/bob
+    {"permission": "read"}
+    ```
+
+    The call succeeds and bob has read access to the repository, but no mail is sent to him, so he doesn't know he was added.
+
+    I expect the API to behave like the settings page: when the request newly adds a user as a collaborator, that user gets the same "added as collaborator" email, sent once and only to them.
+
+    The email should only be sent when the user is newly added. If bob is already a collaborator and I send the same `PUT` again with `"permission": "write"` and later `"permission": "admin"`, that only changes his access level and should not send him another email. So adding him with read, then changing to write, then to admin should result in exactly one email to bob in total.
+
+    Everything else about the endpoint should stay as it is: the permission is set to the requested level each time, `GET /api/v1/repos/alice/webshop/collaborators/bob/permission` reports that level, and trying to add a user where blocking prevents it still returns 403. Adding collaborators from the settings page should also keep sending its email as it does now.
+  key:
+    files:
+    - routers/api/v1/repo/collaborators.go
+    - routers/web/repo/setting/collaboration.go
+    - services/repository/collaboration.go
+  setup:
+    apply_tests_from: f057bd759fdc208e1c41092ec046143492005d99
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIRepoCollaboratorPermission)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIRepoCollaboratorPermission
+    - TestAPIRepoCollaboratorPermission/CollaboratorBlocked
+    - TestAPIRepoCollaboratorPermission/CollaboratorCanQueryItsPermissions
+    - TestAPIRepoCollaboratorPermission/CollaboratorCanQueryItsPermissions#01
+    - TestAPIRepoCollaboratorPermission/CollaboratorCanQueryItsPermissions#01/AddUserAsCollaboratorWithReadAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorCanQueryItsPermissions/AddUserAsCollaboratorWithReadAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorCanQueryItsPermissions/CollaboratorCanReadOwnPermission
+    - TestAPIRepoCollaboratorPermission/CollaboratorNotFound
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithAdminAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithAdminAccess/AddUserAsCollaboratorWithAdminAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithReadAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithReadAccess/AddUserAsCollaboratorWithReadAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithWriteAccess
+    - TestAPIRepoCollaboratorPermission/CollaboratorWithWriteAccess/AddUserAsCollaboratorWithWriteAccess
+    - TestAPIRepoCollaboratorPermission/RepoAdminCanQueryACollaboratorsPermissions
+    - TestAPIRepoCollaboratorPermission/RepoAdminCanQueryACollaboratorsPermissions/AddUserAsCollaboratorWithAdminAccess
+    - TestAPIRepoCollaboratorPermission/RepoAdminCanQueryACollaboratorsPermissions/AddUserAsCollaboratorWithReadAccess
+    - TestAPIRepoCollaboratorPermission/RepoOwnerShouldBeOwner
+  notes: 'fix(api): email a user who is added as a collaborator (#40991) | fix f057bd759f (2026-12-20)
+    | mail'
+- id: gitea-bf-40402
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I have write access to a repository, and I created an access token for a script with only the `read:repository` scope. Such a token is not supposed to see draft releases, but in several places it still does.
+
+    With a draft release tagged `v2.0-rc` that has a file `app.zip` attached, these all return 200 with the read-only token:
+
+    - `GET /api/v1/repos/alice/tools/releases/tags/v2.0-rc`
+    - `GET /attachments/{uuid of app.zip}`
+    - `GET /alice/tools/releases/download/v2.0-rc/app.zip`
+
+    All three should return 404 for a `read:repository` token, even if its owner can write to the repository or published the draft. This also applies when the repository is public.
+
+    The same happens with a draft tagged `latest`: with the read-only token, `/alice/tools/releases/download/latest/app.zip` picks the draft instead of the latest published release. It should use the latest published release.
+
+    The repository page leaks it too. If I open `/alice/tools` using basic auth with my username and the read-only token as password, the number next to "Releases" in the repository header includes drafts. With 2 published releases and 1 draft it shows 3, but it should show 2.
+
+    What must stay as it is: a `write:repository` token of a user with write access still gets 200 on all three URLs, and the header count still includes drafts (3 in my example). Normal logged-in browser sessions of the owner or an admin can still download draft attachments. Anonymous users and users without write access still get 404 for drafts, whatever their token scope.
+  key:
+    files:
+    - routers/api/v1/repo/release.go
+    - routers/api/v1/repo/release_tags.go
+    - routers/web/repo/attachment.go
+    - routers/web/repo/repo.go
+    - services/context/permission.go
+    - services/context/repo.go
+  setup:
+    apply_tests_from: 77b706ec51c18a0e6f1d3f7bc7608e9e9933809f
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIReleaseRead|TestAttachments|TestRepoWebTokenScopes)$"
+      ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIReleaseRead/CreateProtectedTagRelease
+    - TestAPIReleaseRead/DraftReleaseAttachmentAccess
+    - TestAPIReleaseRead/EditReleaseAttachmentWithUnallowedFile
+    - TestAPIReleaseRead/GetDraftRelease
+    - TestAPIReleaseRead/GetDraftReleaseByTag
+    - TestAPIReleaseRead/GetLatestRelease
+    - TestAPIReleaseRead/GetReleaseByTag
+    - TestAPIReleaseRead/ListReleasesWithReadToken
+    - TestAPIReleaseRead/ListReleasesWithWriteToken
+    - TestAttachments/CreateAnonymousAttachment
+    - TestAttachments/CreateUser2IssueAttachment
+    - TestAttachments/DeleteAttachmentPermissions
+    - TestAttachments/GetAttachment/DraftReleaseByAdmin
+    - TestAttachments/GetAttachment/DraftReleaseByAnonymous
+    - TestAttachments/GetAttachment/DraftReleaseByNonCollaborator
+    - TestAttachments/GetAttachment/DraftReleaseByOwner
+    - TestAttachments/GetAttachment/DraftReleaseByOwnerToken
+    - TestAttachments/GetAttachment/FileMissing
+    - TestAttachments/GetAttachment/LinkedCommentUUID
+    - TestAttachments/GetAttachment/LinkedIssueUUID
+    - TestAttachments/GetAttachment/NotExistingUUID
+    - TestAttachments/GetAttachment/NotLinked
+    - TestAttachments/GetAttachment/NotLinkedAccessibleByUploader
+    - TestAttachments/GetAttachment/OrgNotAccessibleByUser
+    - TestAttachments/GetAttachment/OtherRepositoryPath/LegacyMissingRepository
+    - TestAttachments/GetAttachment/OtherRepositoryPath/RecordedRepository
+    - TestAttachments/GetAttachment/PrivateAccessibleByAdmin
+    - TestAttachments/GetAttachment/PrivateAccessibleByUser
+    - TestAttachments/GetAttachment/PrivateByNonLogged
+    - TestAttachments/GetAttachment/PublicByNonLogged
+    - TestAttachments/GetAttachment/RepoNotAccessibleByUser
+    - TestAttachments/GetAttachment/linked_release_uuid
+    - TestAttachments/TokenScopes
+    - TestAttachments/TokenScopes/GlobalPrivateIssueAttachment
+    - TestAttachments/TokenScopes/GlobalPrivateReleaseAttachment
+    - TestAttachments/TokenScopes/GlobalPublicIssueAttachment
+    - TestAttachments/TokenScopes/GlobalPublicReleaseAttachment
+    - TestAttachments/TokenScopes/RepoPrivateIssueAttachment
+    - TestAttachments/TokenScopes/RepoPrivateReleaseAttachment
+    - TestAttachments/TokenScopes/RepoPublicIssueAttachment
+    - TestAttachments/TokenScopes/RepoPublicReleaseAttachment
+    - TestAttachments/UploadAttachmentDeleteTemp
+    - TestRepoWebTokenScopes
+    - TestRepoWebTokenScopes/repository_home
+    - TestRepoWebTokenScopes/workflow_badge
+  notes: 'fix(release): hide draft releases from read-only tokens (#40402) | fix 77b706ec51 (2026-12-22)
+    | releases'
+- id: gitea-bf-40904
+  type: bugfix
+  repo: gitea
+  prompt: |
+    We archive repositories with a script that calls the API, and issue search does not notice the change. Our instance uses Bleve as the issue indexer; the same happens with Elasticsearch and Meilisearch.
+
+    For example, `acme/old-tool` has an open issue with "login crash" in its title. I archive the repository with:
+
+    `PATCH /api/v1/repos/acme/old-tool`
+    `{"archived": true}`
+
+    The call returns 200 and the repository is shown as archived. But when I search for "login crash" on the issues dashboard, the issue still appears as if the repository were not archived. A keyword search limited to archived repositories does not find it.
+
+    The other direction is wrong too. If I send `{"archived": false}` for a repository that was archived earlier from the settings page, the call returns 200 and the repository is active again, but its issues are missing from keyword searches over non-archived repositories.
+
+    If I archive or unarchive from the repository settings page instead, search results are correct shortly afterwards.
+
+    I expect the API to behave the same as the settings page. After a successful `PATCH` with `"archived": true`, the repository's existing issues should, within a few seconds, be found by keyword searches for archived repositories and no longer by searches for non-archived ones. After `"archived": false`, it should be the reverse. This should happen without editing the issues or rebuilding the index by hand, and also when a repository is archived and then unarchived right after. Both calls should still return 200.
+  key:
+    files:
+    - routers/api/v1/repo/repo.go
+    - routers/web/repo/setting/setting.go
+    - services/repository/setting.go
+  setup:
+    apply_tests_from: 196faf3ebb10c83e658897f8288b7f1a8fb7c0c5
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAPIRepoEditArchivedIssueIndexer)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAPIRepoEditArchivedIssueIndexer
+  notes: 'fix(api): reindex issues when a repository is archived or unarchived (#40904) | fix 196faf3ebb
+    (2026-12-17) | search'
+- id: gitea-bf-40893
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I tried to import a repository as a pull mirror on Gitea 28.4.0 and it failed while syncing branches:
+
+    `SyncRepoBranchesWithRepo: exit status 128 - fatal: Timestamp before Unix epoch: 300 -700`
+
+    One branch tip has the committer date `300 -0700`. That is five minutes after the Unix epoch in UTC, but still 31 December 1969 in the committer's time zone. You can create such a commit with `GIT_COMMITTER_DATE='@300 -0700' git commit --allow-empty -m early`.
+
+    A single ref with such a date should not make any listing fail. This applies to:
+
+    - listing branches
+    - listing tags, including an annotated tag that has this tagger date and points to such a commit
+    - listing the branches or the tags that contain a given commit
+    - going through all branch or tag refs, with or without a limit
+
+    All refs should be returned, with branches ordered newest first by the actual moment in time. For example, take branch `old` at `300 -0700`, `middle` at `2000 +0000` and `main` at `1700000000 +0000`, each built on the previous one. The order should be `main`, `middle`, `old` when listing all branches, when listing the branches that contain the `old` commit, and when going through the branch refs. An annotated tag on the `old` commit should show up in the tag list, among the tags containing that commit, and when going through the tag refs.
+
+    With a limit of 1, going through the branch refs should give only `main`, and the total count should still be 3.
+  key:
+    files:
+    - modules/git/repo_branch.go
+    - modules/git/repo_ref.go
+    - modules/git/repo_tag.go
+  setup:
+    apply_tests_from: b32c60f139786dfe50d498f78ea94719f5ede9e1
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestRefsBeforeUnixEpoch)$" ./modules/git
+    timeout_s: 1200
+    must_pass:
+    - TestRefsBeforeUnixEpoch
+  notes: 'fix(git): sort refs by Unix time to handle pre-epoch local dates (#40893) | fix b32c60f139 (2026-12-20)
+    | git'
+- id: gitea-bf-41025
+  type: bugfix
+  repo: gitea
+  prompt: |
+    I disabled one of our authentication sources (unchecked "This Authentication Source is Activated"), and now its users get a 500 error page when they try to sign in with a password at `/user/login`. It happens whether the password is correct or not. I saw it with an LDAP source and with an OAuth2 source. Every attempt also logs:
+
+    ```
+    [E] ServerErrorAuto: auth source is not activated
+    ```
+
+    Users who belong to an SSPI source get the same 500 page on password sign-in, even when that source is enabled.
+
+    Refusing the sign-in is right, but it should look like any other failed sign-in. In both cases (disabled source, and SSPI source that is active), `POST /user/login` should return the normal sign-in page with status 200 and the usual message "Username or password is incorrect."
+
+    Deleting an account has a similar problem. If a user is still signed in when their source is disabled, and they try to delete their own account from the account settings, that fails with a 500 too. For example:
+
+    ```
+    POST /user/settings/account/delete?password=theirpassword
+    ```
+
+    This should be refused with status 400 and a JSON error, the same way other refused account deletions are reported. The error message should be the existing one, "The login type is not supported to delete account.", and the account should not be deleted.
+
+    Sign-in with a wrong username or password, and account deletion for ordinary local users, work fine and should stay as they are.
+  key:
+    files:
+    - routers/web/user/setting/account.go
+    - services/auth/source/oauth2/providers.go
+    - services/auth/source/smtp/auth.go
+  setup:
+    apply_tests_from: bb066b9216503a36c2618cffb44b660b929f3c1b
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestSignIn|TestUserDeleteAccount)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestSignIn/UnusableAuthSource
+    - TestUserDeleteAccount/Delete
+    - TestUserDeleteAccount/InactiveAuthSource
+    - TestUserDeleteAccount/StillOwnRepos
+  notes: 'fix(auth): 500 error on password sign-in when the account''s authentication source is disabled
+    (#41025) | fix bb066b9216 (2026-12-21) | sign-in'
+- id: gitea-bf-40636
+  type: bugfix
+  repo: gitea
+  prompt: |
+    Our Gitea has an OAuth2 (OpenID Connect) authentication source with "Skip local 2FA" enabled. One of its users, anna, also has a local Gitea password and has enrolled an authenticator app (TOTP) in Gitea. Her account shows 2FA as active, but she is never asked for a second factor, even when she doesn't sign in through the provider.
+
+    If she enters her username and Gitea password on `/user/login`, she is signed in. Basic auth has the same problem: `curl -u anna:password https://git.example.com/api/v1/user` returns 200 without any OTP. The provider isn't involved in either case, so the password alone is enough. A normal local user with 2FA is challenged correctly.
+
+    "Skip local 2FA" on an OAuth2 source should only apply when signing in through that OAuth2 provider. For users of such a source with 2FA enrolled, I expect the same behaviour as for local users:
+
+    - Password sign-in on `/user/login` redirects (303) to `/user/two_factor`. Until the second factor is passed there is no signed-in session, so opening `/user/settings` redirects (303) instead of showing the page.
+    - Basic auth to `/api/v1/user` with only the password returns 401. With a valid current passcode in the `X-Gitea-OTP` header it returns 200.
+
+    Signing in through the OAuth2 provider must keep skipping local 2FA: after the callback the user is redirected (303), not to `/user/two_factor`, and is fully signed in, so `/user/settings` opens with 200. "Skip local 2FA" on LDAP, SMTP, PAM and other non-OAuth2 sources should also keep working as it does now.
+  key:
+    files:
+    - routers/web/auth/auth.go
+    - services/auth/basic.go
+    - services/auth/signin.go
+    - services/auth/source/oauth2/source_authenticate.go
+  setup:
+    apply_tests_from: 04fa0f0383998598ff466812867cba64516678f2
+  check:
+    cmd: go test -v -timeout 15m -run "^(TestAuthOAuth2Flows)$" ./tests/integration
+    timeout_s: 1200
+    must_pass:
+    - TestAuthOAuth2Flows/MigrateAzureADV2ToOIDC
+    - TestAuthOAuth2Flows/MigrateAzureADV2ToOIDC/with_ExternalIDClaim=oid:_legacy_user_IS_matched
+    - TestAuthOAuth2Flows/MigrateAzureADV2ToOIDC/without_ExternalIDClaim:_legacy_user_is_NOT_matched
+    - TestAuthOAuth2Flows/OAuth2CallbackReactivationGating
+    - TestAuthOAuth2Flows/OAuth2CallbackReactivationGating/admin-disabled_user_is_not_reactivated
+    - TestAuthOAuth2Flows/OAuth2CallbackReactivationGating/admin-disabled_user_without_refresh_token_is_not_reactivated
+    - TestAuthOAuth2Flows/OAuth2CallbackReactivationGating/auto-sync-disabled_user_is_reactivated
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsAppliedOnFirstLogin
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsAppliedOnFirstLogin/no_groups
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsAppliedOnFirstLogin/user_in_both_admin_and_restricted_groups
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsManualLinking
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsManualLinking/no_groups
+    - TestAuthOAuth2Flows/OAuth2GroupClaimsManualLinking/user_in_both_admin_and_restricted_groups
+    - TestAuthOAuth2Flows/OAuth2TwoFactor
+    - TestAuthOAuth2Flows/OAuth2TwoFactor/linked=false
+    - TestAuthOAuth2Flows/OAuth2TwoFactor/linked=true
+    - TestAuthOAuth2Flows/OIDCIgnoresStaleExternalLoginLinks
+    - TestAuthOAuth2Flows/OIDCIgnoresStaleExternalLoginLinks/deleted_user
+    - TestAuthOAuth2Flows/OIDCIgnoresStaleExternalLoginLinks/organization
+    - TestAuthOAuth2Flows/SkipLocalTwoFAOnlyForOAuth2SignIn
+    - TestAuthOAuth2Flows/WebAuthnSecondFactorRequired
+    - TestAuthOAuth2Flows/WebAuthnSecondFactorRequired/OAuth2AutoLink
+    - TestAuthOAuth2Flows/WebAuthnSecondFactorRequired/OAuth2LinkedIdentity
+    - TestAuthOAuth2Flows/WebAuthnSecondFactorRequired/PasswordReset
+  notes: 'fix(auth): don''t skip 2FA on password sign-in for OAuth2 source users (#40636) | fix 04fa0f0383
+    (2026-12-23) | sign-in'

@@ -413,6 +413,28 @@ def test_the_command_for_some_tests(tests, sources, package, expected):
     assert related_tests.command(tests, sources, lambda path: package) == expected
 
 
+GO_TESTS = "func TestOne(t *testing.T) {}\n\nfunc helper() {}\n\nfunc TestTwo(t *testing.T) {}\n"
+
+
+@pytest.mark.parametrize(
+    ("sources", "template", "expected"),
+    [
+        (["api/a.go"], None, 'go test ./api ./web\ngo test -run "^(TestOne|TestTwo)$" ./it'),
+        (["it/a.go"], None, "go test ./it ./web"),  # a new test would go there
+        (
+            ["api/a.go"],
+            "go test -v {folders}",
+            'go test -v ./api ./web\ngo test -v -run "^(TestOne|TestTwo)$" ./it',
+        ),
+        (["api/a.go"], "make t F={files}", "make t F=it/b_test.go web/c_test.go"),
+    ],
+)
+def test_only_the_found_tests_of_a_big_folder(sources, template, expected):
+    tests = ["it/b_test.go", "web/c_test.go"]
+    got = related_tests.command(tests, sources, lambda p: GO_TESTS, template, big={"it"})
+    assert got == expected
+
+
 def test_the_command_from_repos_yaml():
     def run(template):
         return related_tests.command(["x/a_test.go"], ["y/b.go"], lambda path: None, template)
