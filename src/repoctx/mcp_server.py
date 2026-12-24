@@ -435,9 +435,8 @@ def create_server(
         if run is None:
             return found
         return (
-            f"{found}\n\nWhen your change is complete, run them from the top folder of the repo:\n"
-            f"{run}\nIf that passes, you're done testing. Run it again only after you changed "
-            "code; other options or filters show nothing new."
+            f"{found}\n\nTo check your change, run them from the top folder of the repo:\n{run}\n"
+            "They may not cover what you changed. If they don't, add a test that does."
         )
 
     @wiki_tool

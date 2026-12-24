@@ -8,7 +8,7 @@ Measures whether repoctx helps coding agents: the same tasks are run by headless
 | `candidates/<repo>.features.yaml` | Small feature commits after C, sources for convention tasks (`repoctx eval mine --kind feature`) |
 | `tasks/*.yaml` | The 47 curated tasks. `tasks/_templates/` has one template per type |
 | `tasks/_drafts/` | Reserve tasks that weren't picked; some prompts are still TODO. Folders starting with `_` are skipped |
-| `tasks/_gitea/`, `mcp/gitea/` | 34 bug fixes from a much larger repo, and the conditions A, R and T for them |
+| `tasks/_gitea/`, `mcp/gitea/` | 34 bug fixes from a much larger repo, and the conditions for them |
 | `preflight/<task>.json` | Pre-flight results (gitignored) |
 | `mcp/<cond>.json` | MCP config per condition. `{repo}`, `{cutoff}` and the like are filled in for each run |
 | `runs/<cond>/` | One JSON record, transcript and patch per run (gitignored) |
@@ -85,9 +85,11 @@ Claude solves most bugs in the three smaller repos under every condition, so the
 
 - **How they were picked.** The rule was set before any agent run: titles that start with `fix` and describe one clear problem, tests that don't use names made up in the fix, at most 5 bugs per part of Gitea, and none of the 100 fixes that the search was tuned on. First came fixes that change 3 or more source files, then 2-file fixes with the most changed lines. Every bug's tests gave the same result in two separate checks.
 - **What counts as solved.** `check.must_pass` lists the (sub)tests that must pass, and only those decide. On Windows, Gitea's tests often can't delete their temporary files afterwards, so the exit code says little.
-- **The code that repoctx searches** is the bug's own checkout (`{checkout}` in `mcp/gitea/T.json`), not the cutoff, because some bugs are months newer. Index and embed each one: `repoctx index gitea --at <commit>`, then one `repoctx embed gitea --at <commit> --at <commit> ...` for all of them. T searches with Qwen3-Embedding-4B, through `repoctx embed-server`.
+- **The code that repoctx searches** is the bug's own checkout (`{checkout}` in `mcp/gitea/C.json`), not the cutoff, because some bugs are months newer. Index and embed each one: `repoctx index gitea --at <commit>`, then one `repoctx embed gitea --at <commit> --at <commit> ...` for all of them. C searches with Qwen3-Embedding-4B, through `repoctx embed-server`.
 - **Settings.** `eval.one_run_dir: true` uses the same folder for every run, because Go's build cache depends on the path. Run only one `eval run` or `preflight` at a time with it, also because Gitea's integration tests use fixed ports. Gitea needs Git 2.43 or newer.
-- **Command:** `repoctx eval run --cond T --repeat 2 --tasks-dir eval/tasks/_gitea --mcp-dir eval/mcp/gitea --runs-dir eval/runs/_gitea`.
+- **Conditions.** A is plain Claude Code. C also has repoctx with its default tools, so without the wiki, which Gitea doesn't have. This is not the C of the table above. Both get exactly the same prompt: the bug report and "Fix the root cause of this bug. Test your fix end to end, and keep going until everything described above works." C isn't told to use repoctx.
+- **A first try, stopped.** A (only the bug report), R and T from above ran once on the first 9 bugs, at commit `c5a3726`. All 27 runs solved their bug. Tokens per run: A 4.23M, R 2.82M (-33%, 95% range -45 to 0), T 2.17M (-49%, -68 to +5). Then the rule of R and T was dropped, because an agent should be free to test its work well. That was decided before any run of C. `find_tests` no longer says to stop after one passing run either.
+- **Command:** `repoctx eval run --cond C --repeat 2 --tasks-dir eval/tasks/_gitea --mcp-dir eval/mcp/gitea --runs-dir eval/runs/_gitea`.
 
 ## How the prompts were written
 The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
