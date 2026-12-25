@@ -26,7 +26,7 @@ repoctx embed my-repo          # optional: also search by meaning
 repoctx wiki build my-repo     # optional, for --wiki: written by Claude, shows the cost first
 ```
 
-Run `repoctx index my-repo` again after bigger changes; it only reads files that changed.
+Run `repoctx update my-repo` after bigger changes; it only reads files that changed. If you use embeddings, run `repoctx embed my-repo` again too; it only embeds the new code.
 
 ## 2. Register the server
 
