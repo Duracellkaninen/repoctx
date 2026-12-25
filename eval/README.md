@@ -111,6 +111,24 @@ The rules were set before the first run of this test.
 - **Tried out first** on 5 of the Gitea bugs that are not among the 30, one run each. Both conditions solved all 5, in 19 to 39 steps (A) and 23 to 40 (C); C was stopped at 40 twice, with a working fix. The block refused 5 commands and nothing got past it. The limit stayed at 40.
 - **`make` is refused in both conditions**, like every command that isn't on the allowed list. `go test` works, also for the integration tests.
 
+**Results**, 30 bugs, two runs per condition, 120 runs. The range is a 95% bootstrap over bugs and runs.
+
+| Per run | A | C | C against A | 95% range |
+|---|---|---|---|---|
+| Solved, as measured | 49 of 60 | 54 of 60 | +8 points | -2 to +20 |
+| Solved, corrected (see below) | 51 of 60 | 54 of 60 | +5 points | -7 to +17 |
+| Tokens | 2.21M | 2.58M | +17% | +9% to +25% |
+| Steps | 35.4 | 34.7 | -2% | -7% to +2% |
+| Minutes | 4.0 | 4.5 | +14% | +3% to +25% |
+| API-equivalent cost | $0.81 | $0.96 | +19% | +10% to +28% |
+
+- **repoctx didn't save tokens or steps**, and the difference in solved bugs is small enough to be chance. It did replace grep: without any other search, C solved at least as many bugs as A.
+- **Where the extra tokens come from.** One `search_code` answer is about 3,700 characters, one Grep answer of A about 600, and everything an agent has read is sent again with each step. By the end the context was 97k tokens in C and 79k in A. C did make its first change to the code earlier, at step 12.5 against 14.5.
+- **The limit.** A was stopped at 40 in 17 runs (9 of them had a working fix), C in 15 (11).
+- **Failures.** 8 of the 30 bugs were failed at least once, and one (gitea-bf-40991) in all four runs. Of the 17 failed runs, 12 ran out of steps, 8 of them with code that didn't build. In one C run (beets-bf-7009) the agent gave up after a refused command; it counts as failed.
+- **The correction.** The hidden test of gitea-bf-39885 calls the handler functions directly. Three runs put the same check in the routing instead and failed. This was noticed during the test, from the failures. Afterwards all four fixes were tested with real web requests, which fail on the original code and pass with the real fix: all four work. Both runs of A are therefore counted as solved. The one of C stays failed, because it left a test file that doesn't compile, and that counts as a failure in every other run too. The other failures were checked from their test output, in both conditions; none of them looked unfair.
+- **No run looked up the real fix**, checked over every command and search of all 120 runs.
+
 ## How the prompts were written
 The bug-fix and convention prompts were drafted by Claude in a separate session that saw only the original issue and the tests, never the fix. They were then checked for hints, compared with how the code behaves before the fix, and reviewed by a person. Two tasks (task-bf-3155, beets-bf-6821) skip one test each that depended on the maintainers' exact implementation.
 
