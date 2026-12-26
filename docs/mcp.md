@@ -18,7 +18,7 @@
 
 ## 1. Prepare a repo
 
-Add the repo to `repos.yaml` and mark it `privacy: shareable` if your agent may see its code. Then, in the repoctx folder:
+Add the repo to `repos.yaml` and mark it `privacy: shareable` if your agent may see its code. Then, in the folder of that file:
 
 ```
 repoctx index my-repo
@@ -30,12 +30,14 @@ Run `repoctx update my-repo` after bigger changes; it only reads files that chan
 
 ## 2. Register the server
 
-Use full paths, because the agent starts the server in its own folder. Replace `<repoctx>` with the folder that repoctx is in. On macOS and Linux the program is `<repoctx>/.venv/bin/repoctx`.
+Use a full path, because the agent starts the server in its own folder. Replace `<settings>` with the folder that has your `repos.yaml`.
+
+This assumes that you installed repoctx with `uv tool install`, as in the [README](../README.md#quick-start). If you work in a clone of the repo, use the full path of the program there instead of `repoctx`: `.venv\Scripts\repoctx.exe`, or `.venv/bin/repoctx` on macOS and Linux.
 
 ### Claude Code
 
 ```
-claude mcp add --scope user repoctx -- <repoctx>\.venv\Scripts\repoctx.exe serve --profile agents --repos <repoctx>\repos.yaml
+claude mcp add --scope user repoctx -- repoctx serve --profile agents --repos <settings>/repos.yaml
 ```
 
 `--scope user` makes it available in all your projects. `claude mcp list` should then show `repoctx` as connected. In a session, `/mcp` lists its tools. Claude Code asks before it uses a tool for the first time; to allow them all, add `mcp__repoctx` to `permissions.allow` in `~/.claude/settings.json`.
@@ -51,8 +53,8 @@ Put this in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one proje
   "mcpServers": {
     "repoctx": {
       "type": "stdio",
-      "command": "<repoctx>\\.venv\\Scripts\\repoctx.exe",
-      "args": ["serve", "--profile", "agents", "--repos", "<repoctx>\\repos.yaml"]
+      "command": "repoctx",
+      "args": ["serve", "--profile", "agents", "--repos", "<settings>/repos.yaml"]
     }
   }
 }

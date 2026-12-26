@@ -393,6 +393,7 @@ def load_repos(path: Path | str | None = None) -> ReposFile:
     resolved = resolve_repos_path(path)
     if not resolved.exists():
         raise FileNotFoundError(
-            f"repos file not found: {resolved} (copy repos.example.yaml to repos.yaml and edit it)"
+            f"repos file not found: {resolved} (what goes in it: "
+            "https://github.com/masengj/repoctx/blob/main/repos.example.yaml)"
         )
     return ReposFile.model_validate(_read_yaml(resolved))

@@ -15,7 +15,6 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable
-from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -24,7 +23,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from repoctx import privacy
+from repoctx import __version__, privacy
 from repoctx.config import Config, RepoConfig
 from repoctx.index import embed, encoder, query_server, store, symbols, walker
 from repoctx.search import hybrid, related_tests, setters
@@ -225,7 +224,7 @@ def create_server(
     lib = Library(cfg, registry, commit, folder, wiki)
     # The SDK logs failed calls at INFO, with the message; only log what's really broken.
     server = MCPServer(
-        "repoctx", version=version("repoctx"), instructions=instructions(lib), log_level="WARNING"
+        "repoctx", version=__version__, instructions=instructions(lib), log_level="WARNING"
     )
 
     def tool(func: Callable[..., str]) -> Callable[..., str]:

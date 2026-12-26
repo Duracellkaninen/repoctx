@@ -54,6 +54,7 @@ class FakeModel:
 def model(monkeypatch):
     fake = FakeModel()
     monkeypatch.setattr(encoder, "load_model", lambda *args: fake)
+    monkeypatch.setattr(encoder, "installed", lambda: True)
     return fake
 
 

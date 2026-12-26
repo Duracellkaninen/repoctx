@@ -1,5 +1,7 @@
 # repoctx
 
+<!-- mcp-name: io.github.masengj/repoctx -->
+
 repoctx helps coding agents such as Claude Code and Cursor find their way in your code. It makes a search index of your repos on your own computer, and an [MCP](https://modelcontextprotocol.io) server that lets the agent search it. It can also write a wiki of a repo, and it comes with a test setup that measures whether any of this helps.
 
 It indexes Python, Go, TypeScript and JavaScript. It has only been used on Windows so far.
@@ -14,17 +16,19 @@ Not clearly, so far. In the last test, Claude Code (Sonnet 5, medium effort) fix
 | Tokens | 2.21M | 2.58M | +17% (+9 to +25) |
 | Steps | 35.4 | 34.7 | -2% (-7 to +2) |
 
-repoctx can replace grep, but it didn't save tokens or steps, and the difference in solved bugs may be chance. One hidden test turned out to be unfair; before correcting for that, plain Claude Code had 49 of 60. [eval/README.md](eval/README.md) has the details, and [eval/REPORT.md](eval/REPORT.md) an earlier test with 47 smaller tasks.
+repoctx can replace grep, but it didn't save tokens or steps, and the difference in solved bugs may be chance. One hidden test turned out to be unfair; before correcting for that, plain Claude Code had 49 of 60. [eval/README.md](https://github.com/masengj/repoctx/blob/main/eval/README.md) has the details, and [eval/REPORT.md](https://github.com/masengj/repoctx/blob/main/eval/REPORT.md) an earlier test with 47 smaller tasks.
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/) and Git. In the folder of this repo:
+You need [uv](https://docs.astral.sh/uv/) and Git. Install repoctx:
 
 ```
-uv sync
+uv tool install --python 3.12 repoctx-search
 ```
 
-Make a file `repos.yaml` that lists your repos ([repos.example.yaml](repos.example.yaml) shows every option):
+The package has a longer name because PyPI already has a `repo-ctx`, which is another project. The command is `repoctx`.
+
+Make a folder for your settings, and in it a file `repos.yaml` that lists your repos ([repos.example.yaml](https://github.com/masengj/repoctx/blob/main/repos.example.yaml) shows every option):
 
 ```yaml
 repos:
@@ -34,14 +38,14 @@ repos:
     languages: [python]       # python | ts | js | go
 ```
 
-Then make the index and try a search:
+Then, in that folder, make the index and try a search:
 
 ```
-uv run repoctx index my-repo
-uv run repoctx search "where are failed uploads retried?"
+repoctx index my-repo
+repoctx search "where are failed uploads retried?"
 ```
 
-To use it from a coding agent, follow [docs/mcp.md](docs/mcp.md).
+To use it from a coding agent, follow [docs/mcp.md](https://github.com/masengj/repoctx/blob/main/docs/mcp.md).
 
 ## What the agent gets
 
@@ -67,7 +71,7 @@ With `serve --wiki` there are four more, which read the wiki. They are off by de
 | `repoctx check-config` | Checks `config.yaml` and `repos.yaml` |
 | `repoctx costs` | Lists what rented GPUs have cost |
 
-`embed` on your own computer needs an extra package: `uv sync --extra embed`. Settings go in `config.yaml`, which is optional; [config.example.yaml](config.example.yaml) lists them all with their defaults.
+`embed` on your own computer needs an extra package: `uv tool install --python 3.12 "repoctx-search[embed]"`. Settings go in `config.yaml`, which is optional; [config.example.yaml](https://github.com/masengj/repoctx/blob/main/config.example.yaml) lists them all with their defaults.
 
 ## What leaves your computer
 
@@ -86,6 +90,8 @@ Indexing and searching are free, and so is embedding on your own computer. A wik
 
 ## Development
 
+In a clone of this repo, `uv sync` installs everything and `uv run repoctx` runs your version.
+
 ```
 uv run pytest
 uv run ruff check .
@@ -94,4 +100,4 @@ uv run ruff format --check .
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/masengj/repoctx/blob/main/LICENSE)

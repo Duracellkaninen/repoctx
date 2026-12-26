@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.masengj/repoctx",
+  "title": "repoctx",
+  "description": "Local code search for coding agents: Python, Go, TypeScript and JavaScript.",
+  "repository": {
+    "url": "https://github.com/masengj/repoctx",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "repoctx-search",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "REPOCTX_REPOS",
+          "description": "Full path of your repos.yaml, the list of repos to search. Index each repo first with `repoctx index <repo>`.",
+          "format": "filepath",
+          "isRequired": true
+        }
+      ]
+    }
+  ]
+}
