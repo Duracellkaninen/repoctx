@@ -61,7 +61,7 @@ include = ["/src", "/docs", "/config.example.yaml", "/repos.example.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --ignore=tests/fixtures"  # the sample repo has a test file of its own
 
 [tool.ruff]
 line-length = 100
