@@ -239,6 +239,9 @@ def embed_cmd(
     except BudgetExceeded as e:
         typer.echo(f"Refused: {e}", err=True)
         raise typer.Exit(2) from None
+    except encoder.EmbeddingsNotInstalled as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
     except typer.Exit:
         raise
     except Exception as e:

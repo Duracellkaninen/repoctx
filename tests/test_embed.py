@@ -227,13 +227,28 @@ def test_missing_packages_give_a_clear_message(repos, monkeypatch, model):
     run("embed", "open")
 
     def not_installed(*args):
-        raise encoder.EmbeddingsNotInstalled("run `uv sync --extra embed`")
+        raise encoder.EmbeddingsNotInstalled(encoder.INSTALL)
 
     monkeypatch.setattr(encoder, "load_model", not_installed)
     monkeypatch.setattr(encoder, "installed", lambda: False)
-    assert "uv sync --extra embed" in run("search", "x y", "--mode", "dense", code=1)
+    assert "repoctx-search[embed]" in run("search", "x y", "--mode", "dense", code=1)
     out = run("search", "retry")  # BM25 doesn't need them, but better results are possible
     assert "net/client.py" in out and "using BM25 only" in out
+
+
+def test_a_python_without_sqlite_extensions_still_searches_by_words(repos, monkeypatch, model):
+    vectors = embed.vectors_path(load_repos().get("open"), load_config(None).data_dir)
+    monkeypatch.setattr(embed, "loads_extensions", lambda: False)
+    assert "SQLite extensions" in run("embed", "open", code=1)
+    assert not vectors.exists()
+    assert "using BM25 only" not in run("search", "retry")  # there's nothing to miss yet
+
+    monkeypatch.setattr(embed, "loads_extensions", lambda: True)
+    run("embed", "open")
+    monkeypatch.setattr(embed, "loads_extensions", lambda: False)
+    out = run("search", "retry")
+    assert "net/client.py" in out and "using BM25 only" in out
+    assert "SQLite extensions" in run("search", "retry", "--mode", "dense", code=1)
 
 
 def test_auto_uses_hybrid_only_where_there_are_embeddings(repos, model):

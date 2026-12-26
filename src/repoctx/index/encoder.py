@@ -1,6 +1,6 @@
 """Turns text into vectors with an embedding model. The same code runs here and on Modal.
 
-Needs the optional packages: `uv sync --extra embed`.
+Needs optional packages, see `INSTALL`.
 """
 
 from __future__ import annotations
@@ -12,6 +12,13 @@ from pathlib import Path
 from typing import Any
 
 MAX_TOKENS = 8192  # longer texts are cut; chunks are at most ~120 lines, so this is a safety net
+
+
+# Some Pythons, such as the one from python.org for macOS, can't load SQLite extensions. uv's can.
+INSTALL = (
+    'run `uv tool install --managed-python --python 3.12 "repoctx-search[embed]"`, '
+    "or `uv sync --managed-python --extra embed` in a clone of repoctx"
+)
 
 
 class EmbeddingsNotInstalled(RuntimeError):
@@ -47,9 +54,7 @@ def load_model(model_id: str, revision: str, device: str) -> Any:
         from sentence_transformers import SentenceTransformer
         from transformers.utils import logging
     except ImportError as e:
-        raise EmbeddingsNotInstalled(
-            "embeddings need extra packages; run `uv sync --extra embed`"
-        ) from e
+        raise EmbeddingsNotInstalled(f"embeddings need extra packages; {INSTALL}") from e
 
     dtype = torch.float16 if device == "cuda" else torch.float32
     options = {"revision": revision, "device": device, "model_kwargs": {"dtype": dtype}}

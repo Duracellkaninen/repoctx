@@ -87,6 +87,10 @@ def open_search(
         if mode == "bm25" or (auto and not vectors.exists()):
             yield OpenSearch(using("bm25"), "bm25")
             return
+        if auto and not embed.loads_extensions():
+            note = f"using BM25 only; to use the embeddings, {encoder.INSTALL}"
+            yield OpenSearch(using("bm25"), "bm25", note=note)
+            return
         with embed.with_vectors(con, vectors):
             without, total = embed.count_missing(con, model)
             if without == total:
@@ -95,7 +99,7 @@ def open_search(
                 yield OpenSearch(using("bm25"), "bm25")
                 return
             if auto and not cfg.embed.query_url and not encoder.installed():
-                note = "using BM25 only; the embeddings need `uv sync --extra embed`"
+                note = f"using BM25 only; to use the embeddings, {encoder.INSTALL}"
                 yield OpenSearch(using("bm25"), "bm25", note=note)
                 return
             mode = "hybrid" if auto else mode

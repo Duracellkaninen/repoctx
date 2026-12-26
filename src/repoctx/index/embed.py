@@ -18,7 +18,7 @@ import sqlite_vec
 
 from repoctx import privacy
 from repoctx.config import EmbedConfig, RepoConfig
-from repoctx.index import query_server
+from repoctx.index import encoder, query_server
 
 Batches = Iterable[tuple[list[int], list[bytes]]]
 LOCAL_MAX_CHARS = 24_000
@@ -44,9 +44,17 @@ def vectors_path(repo: RepoConfig, data_dir: Path) -> Path:
     return privacy.repo_data_dir(repo, data_dir) / "embeddings.sqlite"
 
 
+def loads_extensions() -> bool:
+    return hasattr(sqlite3.Connection, "enable_load_extension")
+
+
 @contextmanager
 def with_vectors(con: sqlite3.Connection, path: Path) -> Iterator[None]:
     """Make the vectors available to an open index as `vec.embeddings`, with sqlite-vec loaded."""
+    if not loads_extensions():
+        raise encoder.EmbeddingsNotInstalled(
+            f"embeddings need a Python that can load SQLite extensions; {encoder.INSTALL}"
+        )
     with sqlite3.connect(path) as own:  # the index itself is open for reading only
         own.execute(_SCHEMA)
     own.close()

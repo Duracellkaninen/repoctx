@@ -4,7 +4,7 @@
 
 repoctx helps coding agents such as Claude Code and Cursor find their way in your code. It makes a search index of your repos on your own computer, and an [MCP](https://modelcontextprotocol.io) server that lets the agent search it. It can also write a wiki of a repo, and it comes with a test setup that measures whether any of this helps.
 
-It indexes Python, Go, TypeScript and JavaScript. It has only been used on Windows so far.
+It indexes Python, Go, TypeScript and JavaScript. Its tests pass on Windows, Linux and macOS, but so far it has only been used on Windows.
 
 ## Does it help?
 
@@ -71,7 +71,7 @@ With `serve --wiki` there are four more, which read the wiki. They are off by de
 | `repoctx check-config` | Checks `config.yaml` and `repos.yaml` |
 | `repoctx costs` | Lists what rented GPUs have cost |
 
-`embed` on your own computer needs an extra package: `uv tool install --python 3.12 "repoctx-search[embed]"`. Settings go in `config.yaml`, which is optional; [config.example.yaml](https://github.com/masengj/repoctx/blob/main/config.example.yaml) lists them all with their defaults.
+`embed` on your own computer needs an extra package: `uv tool install --managed-python --python 3.12 "repoctx-search[embed]"`. Settings go in `config.yaml`, which is optional; [config.example.yaml](https://github.com/masengj/repoctx/blob/main/config.example.yaml) lists them all with their defaults.
 
 ## What leaves your computer
 
